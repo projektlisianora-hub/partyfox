@@ -1,5 +1,7 @@
 rules_version = '2';
 
+// WERSJA 3: hasło i transport
+
 // Link zawiera losowy identyfikator imprezy, którego nie da się wylistować.
 // Sam link pokazuje tylko nazwę i datę. Resztę widzi osoba, która podała hasło
 // ustalone przez organizatora. Kto zna klucz organizatora, może też zmieniać
