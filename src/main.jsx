@@ -7,7 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { db, signIn } from './firebase.js';
 import { becomeAdmin, createParty, getAccess, getInvitation, joinParty, parseLink } from './party.js';
 import { explain, Form, longDate, saved, say, Toast } from './lib.jsx';
-import { Fox, FoxHead, Night } from './art.jsx';
+import { Fox, FoxHead, Gold, Night } from './art.jsx';
 import { PartyFields, readParty } from './forms.jsx';
 import { Party } from './Party.jsx';
 
@@ -42,7 +42,7 @@ function Home({ uid }) {
         <button class="card" key={party.id} onClick={() => { location.hash = party.id; }}>
           <h2>{party.name}</h2>
           <p class="soft">{party.startsAt ? longDate(new Date(party.startsAt)) : 'Termin wkrótce'}</p>
-          <svg class="strip" viewBox="0 0 400 360" aria-hidden="true" style="right: -28px; bottom: -34px"><FoxHead /></svg>
+          <svg class="strip" viewBox="0 -6 400 372" aria-hidden="true" style="right: -28px; bottom: -34px"><FoxHead width={6} /></svg>
         </button>
       ))}
       <button class="go" onClick={() => setAdding(true)}>Nowa impreza</button>
@@ -127,7 +127,7 @@ function App() {
   else if (link) page = <Route key={link.partyId} uid={uid} link={link} />;
   else if (hash.length > 1) page = <Message title="Ten trop się urywa" text="Link jest niepełny. Poproś o niego jeszcze raz."><a href="#">Moje imprezy</a></Message>;
   else page = <Home uid={uid} />;
-  return <>{page}<Toast /></>;
+  return <><Gold />{page}<Toast /></>;
 }
 
 render(<App />, document.getElementById('app'));

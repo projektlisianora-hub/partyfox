@@ -1,66 +1,79 @@
-// Lis: motyw przewodni. Rysunek 400 × 360.
-const HEAD = 'M58 6C40 60 36 110 46 150C34 184 32 214 12 236C34 250 74 262 108 284C140 306 172 344 200 354C228 344 260 306 292 284C326 262 366 250 388 236C368 214 366 184 354 150C364 110 360 60 342 6C292 30 250 74 230 112C210 109 190 109 170 112C150 74 108 30 58 6Z';
+// Lis: motyw przewodni, rysowany jedną złotą linią. Rysunek 400 × 360.
+const HALF = {
+  outline: 'M200 113C187 109 177 111 168 117C150 78 110 32 60 8C42 58 38 112 48 156C39 186 34 212 14 236C38 239 55 248 67 261C67 255 66 251 64 247C92 262 113 283 128 305C128 299 127 294 125 289C148 316 172 343 200 353',
+  mask: 'M14 236C60 225 110 222 137 237C158 249 166 284 181 315',
+  detail: 'M76 46C62 88 62 116 71 143M76 46C104 66 126 92 140 119M86 78C84 100 90 119 102 133M102 92C104 107 111 119 121 126M168 117C180 160 181 204 163 247M82 171C108 160 140 170 160 197M186 130C191 160 192 190 187 224M92 252C108 256 122 267 132 282M118 246C132 252 144 268 152 288'
+};
+const EYE = 'M89 185C114 177 143 189 157 218C128 223 103 210 89 185Z';
+const IRIS = 'M106 189C122 187 139 197 148 213C130 213 116 206 106 189Z';
+const NOSE = 'M177 315C188 307 212 307 223 315C221 331 210 341 200 343C190 341 179 331 177 315Z';
+const both = (children) => <>{children}<g transform="matrix(-1 0 0 1 400 0)">{children}</g></>;
 
-function Eyes() {
+// Złoto wspólne dla wszystkich rysunków na stronie.
+export function Gold() {
   return (
-    <g class="eyes">
-      <path d="M88 184C112 176 142 188 156 218C128 222 102 210 88 184ZM312 184C288 176 258 188 244 218C272 222 298 210 312 184Z" fill="#0b0d12" />
-      <path d="M102 188C120 185 140 196 149 214C128 214 113 206 102 188ZM298 188C280 185 260 196 251 214C272 214 287 206 298 188Z" fill="#f3c063" />
-      <path d="M124 187L131 213L120 209ZM276 187L269 213L280 209Z" fill="#0b0d12" />
-    </g>
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="40" y1="0" x2="360" y2="360"><stop offset="0" stop-color="#fbeec4" /><stop offset=".45" stop-color="#dcb163" /><stop offset=".7" stop-color="#f6e0a4" /><stop offset="1" stop-color="#b98a3e" /></linearGradient>
+    </svg>
   );
 }
 
-export function FoxHead({ shadow = false }) {
-  if (shadow) return <g><path d={HEAD} fill="#0b0d12" /><Eyes /></g>;
+// shadow: z ciemności wyłaniają się tylko oczy i ślad konturu. small: mniej kresek, żeby mały rysunek był czytelny.
+export function FoxHead({ shadow = false, small = false, width = small ? 9 : 3 }) {
   return (
-    <g>
-      <path d={HEAD} fill="#cf6a33" />
-      <path d="M342 6C360 60 364 110 354 150C366 184 368 214 388 236C366 250 326 262 292 284C260 306 228 344 200 354L200 110C210 110 220 110.5 230 112C250 74 292 30 342 6Z" fill="#a34b22" />
-      <path d="M74 44C62 84 62 112 68 142C90 126 116 117 142 114C126 86 104 62 74 44ZM326 44C338 84 338 112 332 142C310 126 284 117 258 114C274 86 296 62 326 44Z" fill="#14161d" />
-      <path d="M200 110L178 111C184 170 180 210 166 250L200 330Z" fill="#e38a50" />
-      <path d="M12 236C62 232 108 224 136 238C160 250 168 290 184 318L200 354C172 344 140 306 108 284C74 262 34 250 12 236Z" fill="#f7f2e8" />
-      <path d="M388 236C338 232 292 224 264 238C240 250 232 290 216 318L200 354C228 344 260 306 292 284C326 262 366 250 388 236Z" fill="#d6cebf" />
-      <path d="M176 314C188 306 212 306 224 314C222 332 210 342 200 344C190 342 178 332 176 314Z" fill="#0b0d12" />
-      <path d="M208 130A17 17 0 1 0 208 162A20 20 0 0 1 208 130Z" fill="#f2dca6" />
-      <Eyes />
+    <g class={shadow ? 'fox' : 'fox drawn'} fill="none" stroke="url(#gold)" stroke-width={width} stroke-linecap="round" stroke-linejoin="round">
+      {both(<path d={HALF.outline + 'V113Z'} fill="#10141c" stroke="none" />)}
+      <g opacity={shadow ? 0.34 : 1}>
+        {both(<><path class="line" pathLength="1" d={HALF.outline} />{!shadow && <path class="line" pathLength="1" d={HALF.mask} />}</>)}
+        {!shadow && !small && <g stroke-width={width * 0.6} opacity=".85">{both(<path class="line" pathLength="1" d={HALF.detail} />)}</g>}
+      </g>
+      {!shadow && <path d={NOSE} fill="url(#gold)" stroke="none" />}
+      {!shadow && !small && <path d="M207 137A15 15 0 1 0 207 165A18 18 0 0 1 207 137ZM200 178l3 6-3 6-3-6Z" fill="url(#gold)" stroke="none" />}
+      <g class="eyes" stroke="none">{both(<><path d={EYE} fill={small ? 'none' : '#07090d'} stroke="url(#gold)" stroke-width={small ? 0 : width * 0.7} stroke-opacity={shadow ? 0.5 : 1} /><path d={small ? EYE : IRIS} fill="#f7d88a" />{!small && <path d="M126 188L133 213L122 209Z" fill="#07090d" />}</>)}</g>
     </g>
   );
 }
 
 export function Fox({ size = 48 }) {
-  return <svg viewBox="0 0 400 360" width={size} height={size * 0.9} aria-hidden="true"><FoxHead /></svg>;
+  return <svg viewBox="0 -6 400 372" width={size} height={size * 0.93} aria-hidden="true"><FoxHead small={size < 100} /></svg>;
 }
 
+// Sosna z kilku kresek.
 const pine = (x, base, h) => {
-  const w = h * 0.23;
-  const tier = (top, bottom, width) => `M${x} ${base - h * top}L${x + w * width} ${base - h * bottom}Q${x} ${base - h * (bottom + 0.05)} ${x - w * width} ${base - h * bottom}Z`;
-  return tier(1, 0.62, 0.5) + tier(0.8, 0.34, 0.78) + tier(0.56, 0.06, 1) + `M${x - h * 0.02} ${base - h * 0.1}h${h * 0.04}V${base}h${-h * 0.04}Z`;
+  const w = h * 0.2;
+  let d = `M${x} ${base - h}V${base}`;
+  for (let i = 1; i <= 6; i++) { const y = base - h + (h * 0.14 * i), r = w * (0.25 + i * 0.125); d += `M${x - r} ${y + r * 0.55}Q${x - r * 0.3} ${y + r * 0.3} ${x} ${y - r * 0.2}Q${x + r * 0.3} ${y + r * 0.3} ${x + r} ${y + r * 0.55}`; }
+  return d;
 };
-const FAR = [[-10, 150], [36, 190], [84, 140], [330, 150], [372, 200], [420, 160], [-60, 180], [470, 190], [-120, 150], [530, 150], [-180, 190], [590, 180]].map(([x, h]) => pine(x, 600, h)).join('');
-const NEAR = [[-24, 290], [30, 220], [392, 300], [350, 210], [-90, 250], [470, 240], [-160, 300], [550, 290], [-230, 230], [630, 240]].map(([x, h]) => pine(x, 640, h)).join('');
-const STARS = [[40, 60], [92, 130], [150, 40], [230, 74], [300, 36], [352, 118], [380, 58], [22, 190], [-60, 90], [-130, 150], [450, 90], [520, 160], [-190, 60], [580, 60], [270, 120], [120, 84]];
+const row = (base, trees) => trees.map(([x, h]) => pine(x, base, h)).join('');
+const SIDES = [[-60, 210], [-104, 160], [-150, 230], [-200, 180], [-260, 220], [-320, 170], [460, 200], [506, 230], [552, 160], [600, 210], [660, 180], [720, 220]];
+const FAR = row(600, [[4, 150], [44, 190], [82, 130], [322, 140], [360, 200], [398, 150], ...SIDES]);
+const NEAR = row(640, [[-20, 270], [24, 210], [386, 280], [346, 190], ...SIDES.map(([x, h]) => [x + 22, h + 50])]);
+const SPARKS = [[52, 86, 5], [98, 150, 3], [160, 46, 3], [246, 92, 3], [306, 40, 6], [356, 128, 4], [24, 200, 3], [380, 216, 3], [-70, 100, 5], [-150, 170, 3], [470, 100, 4], [560, 170, 6]];
+const spark = ([x, y, r]) => `M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z`;
+// Podziałka wokół księżyca.
+const TICKS = Array.from({ length: 72 }, (_, i) => { const a = i * Math.PI / 36, r = i % 6 ? 163 : 158; return `M${200 + Math.cos(a) * r} ${300 + Math.sin(a) * r}L${200 + Math.cos(a) * 168} ${300 + Math.sin(a) * 168}`; }).join('');
 
 // Noc w lesie: księżyc, sosny, mgła i lis. Boki są narysowane z zapasem na szeroki ekran.
 export function Night({ shadow, label, view = '0 0 400 760', align = 'xMidYMax' }) {
   return (
     <svg class="night" viewBox={view} preserveAspectRatio={align + ' slice'} role="img" aria-label={label}>
       <defs>
-        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f1218" /><stop offset="1" stop-color="#2a3144" /></linearGradient>
-        <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbf1d6" /><stop offset="1" stop-color="#dcbf82" /></linearGradient>
-        <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aeb9d2" stop-opacity="0" /><stop offset=".5" stop-color="#aeb9d2" stop-opacity=".26" /><stop offset="1" stop-color="#aeb9d2" stop-opacity="0" /></linearGradient>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c0f15" /><stop offset="1" stop-color="#1d2331" /></linearGradient>
+        <radialGradient id="glow"><stop offset="0" stop-color="#e9c97f" stop-opacity=".3" /><stop offset="1" stop-color="#e9c97f" stop-opacity="0" /></radialGradient>
         <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f1218" stop-opacity="0" /><stop offset="1" stop-color="#0f1218" /></linearGradient>
       </defs>
       <rect x="-1000" y="-600" width="2400" height="1200" fill="url(#sky)" />
-      {STARS.map(([x, y], i) => <circle cx={x} cy={y} r={i % 3 ? 1.1 : 1.8} fill="#f2e6c8" opacity={i % 3 ? 0.6 : 0.95} />)}
-      <circle cx="200" cy="300" r="196" fill="#f2dca6" opacity=".05" />
-      <circle cx="200" cy="300" r="172" fill="#f2dca6" opacity=".08" />
-      <circle cx="200" cy="300" r="146" fill="url(#moon)" />
-      <path d={FAR} fill="#1d2332" />
-      <rect class="mist" x="-600" y="420" width="1600" height="130" fill="url(#mist)" />
-      <svg x="64" y="262" width="272" height="245" viewBox="0 0 400 360"><FoxHead shadow={shadow} /></svg>
-      <path d={NEAR} fill="#0c0f15" />
-      <rect class="mist slow" x="-600" y="470" width="1600" height="120" fill="url(#mist)" />
+      <circle cx="200" cy="300" r="250" fill="url(#glow)" />
+      <path d={SPARKS.map(spark).join('')} fill="#f2dca6" />
+      <g fill="none" stroke="url(#gold)" stroke-linecap="round">
+        <circle cx="200" cy="300" r="146" stroke-width="2" />
+        <circle cx="200" cy="300" r="152" stroke-width=".8" />
+        <path d={TICKS} stroke-width="1" opacity=".7" />
+        <path d={FAR} stroke="#8d7a4e" stroke-width="1.1" opacity=".6" />
+      </g>
+      <svg x="64" y="258" width="272" height="253" viewBox="0 -6 400 372"><FoxHead shadow={shadow} /></svg>
+      <path d={NEAR} fill="none" stroke="#c9a65c" stroke-width="1.5" stroke-linecap="round" opacity=".75" />
       <rect x="-1000" y="470" width="2400" height="131" fill="url(#ground)" />
       <rect x="-1000" y="600" width="2400" height="600" fill="#0f1218" />
     </svg>
@@ -71,10 +84,13 @@ export function Night({ shadow, label, view = '0 0 400 760', align = 'xMidYMax' 
 export function NightStrip() {
   return (
     <svg class="strip" viewBox="0 0 240 200" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
-      <circle cx="150" cy="104" r="92" fill="#f2dca6" opacity=".07" />
-      <circle cx="150" cy="104" r="70" fill="#ead09a" />
-      <path d={pine(226, 206, 150) + pine(62, 206, 104) + pine(30, 206, 70)} fill="#0a0c11" />
-      <svg x="80" y="78" width="140" height="126" viewBox="0 0 400 360"><FoxHead /></svg>
+      <g fill="none" stroke="#dcb163" stroke-linecap="round">
+        <circle cx="150" cy="112" r="78" stroke-width="1.6" />
+        <circle cx="150" cy="112" r="83" stroke-width=".7" />
+        <path d={pine(56, 206, 110) + pine(28, 206, 76) + pine(230, 206, 120)} stroke-width="1.3" opacity=".7" />
+      </g>
+      <path d={[[84, 26, 5], [40, 70, 3]].map(spark).join('')} fill="#f2dca6" />
+      <svg x="80" y="72" width="140" height="130" viewBox="0 -6 400 372"><FoxHead width={5} /></svg>
     </svg>
   );
 }

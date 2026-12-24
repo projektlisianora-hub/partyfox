@@ -42,9 +42,10 @@ main.invite { position: relative; min-height: 100vh; min-height: 100dvh; display
 .opened form { text-align: left; }
 .when { color: var(--gold); font-size: 19px; }
 @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.05); } }
-@keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
 .invite .eyes { transform-origin: 200px 201px; animation: blink 6s infinite; }
-.mist { animation: drift 16s ease-in-out infinite alternate; } .mist.slow { animation-duration: 24s; animation-direction: alternate-reverse; }
+/* Po otwarciu zaproszenia lis rysuje się na oczach gościa. */
+@keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+.opened .line { animation: draw 2.4s ease-out; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 
 header.party { position: relative; overflow: hidden; background: linear-gradient(#0f1218, #232a3b); }
