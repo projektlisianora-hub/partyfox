@@ -8,6 +8,7 @@ export const MAX_GUESTS = 20;
 export const DEFAULT_TABS = [
   { name: 'Zakupy', color: '#86BFA8', kind: 'shop' },
   { name: 'Potrawy', color: '#E39059', kind: 'food' },
+  { name: 'Transport', color: '#BFC3CC', kind: 'travel' },
   { name: 'Goście', color: '#93B4E0', kind: 'guests' },
   { name: 'PartyCourt', color: '#D397B6', kind: 'poll' },
   { name: 'Playlista', color: '#E3BC68', kind: 'music' },
@@ -232,6 +233,23 @@ export function partyActions(db, uid, partyId) {
       return true;
     }),
     release: (id) => updateDoc(item(id), { by: null }),
+
+    // Zajmuje miejsce i zwalnia poprzednie, bo każdy jedzie jednym środkiem transportu.
+    // Zwraca false, jeśli ktoś był szybszy i miejsc już nie ma.
+    joinRide: (id, guestId, previousIds, guestIds) => runTransaction(db, async (transaction) => {
+      const others = previousIds.filter((other) => other !== id);
+      const [target, ...left] = await Promise.all([id, ...others].map((one) => transaction.get(item(one))));
+      if (!target.exists()) return false;
+      const { seats = null, riders } = target.data();
+      // Osoby usunięte z listy gości nie blokują miejsc.
+      const next = Object.fromEntries(Object.keys(riders).filter((rider) => guestIds.includes(rider)).map((rider) => [rider, true]));
+      next[guestId] = true;
+      if (seats !== null && Object.keys(next).length > seats) return false;
+      left.filter((ride) => ride.exists()).forEach((ride) => transaction.update(ride.ref, { ['riders.' + guestId]: deleteField() }));
+      transaction.update(target.ref, { riders: next });
+      return true;
+    }),
+    leaveRide: (id, guestId) => updateDoc(item(id), { ['riders.' + guestId]: deleteField() }),
 
     // Jeden głos na osobę. option === null wycofuje głos.
     vote: (id, guestId, option) => updateDoc(item(id), { ['votes.' + guestId]: option === null ? deleteField() : option }),

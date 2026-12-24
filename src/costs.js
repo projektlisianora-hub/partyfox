@@ -27,3 +27,28 @@ export function splitCosts(items, guests) {
   const unpaid = total - people.reduce((sum, person) => sum + person.paid, 0);
   return { total, unpaid, people };
 }
+
+// Zamienia salda na listę przelewów: kto, komu, ile.
+export function settle(people) {
+  const debtors = people.filter((p) => p.balance < 0).map((p) => ({ ...p, left: -p.balance }));
+  const creditors = people.filter((p) => p.balance > 0).map((p) => ({ ...p, left: p.balance }));
+  const transfers = [];
+  for (const debtor of debtors) {
+    for (const creditor of creditors) {
+      const amount = Math.min(debtor.left, creditor.left);
+      if (!amount) continue;
+      transfers.push({ from: debtor, to: creditor, amount });
+      debtor.left -= amount;
+      creditor.left -= amount;
+    }
+  }
+  return transfers;
+}
+
+// Samolot i pociąg: cena biletu za osobę. Samochód i pojazd własny: koszt całego
+// przejazdu dzielony na osoby, które się zadeklarowały, w górę do pełnego grosza.
+export const isShared = (mode) => mode === 'car' || mode === 'own';
+
+export function ridePrice({ mode, price }, riders) {
+  return isShared(mode) ? Math.ceil((price || 0) / Math.max(1, riders)) : price || 0;
+}

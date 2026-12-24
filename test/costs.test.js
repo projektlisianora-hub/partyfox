@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatPrice, parsePrice, splitCosts } from '../src/costs.js';
+import { formatPrice, parsePrice, ridePrice, settle, splitCosts } from '../src/costs.js';
 
 const guests = ['lis', 'ola', 'kuba'].map((id) => ({ id, name: id }));
 
@@ -24,4 +24,16 @@ test('reszta z dzielenia nie ginie', () => {
 test('nieopłacone zakupy i pusta lista gości', () => {
   assert.equal(splitCosts([{ price: 500, paidBy: null }, { text: 'bez ceny' }], guests).unpaid, 500);
   assert.deepEqual(splitCosts([{ price: 500 }], []).people, []);
+});
+
+test('rozliczenie zeruje salda', () => {
+  const { people } = splitCosts([{ price: 9000, paidBy: 'lis' }, { price: 3000, paidBy: 'ola' }], guests);
+  assert.deepEqual(settle(people).map((t) => [t.from.id, t.to.id, t.amount]), [['ola', 'lis', 1000], ['kuba', 'lis', 4000]]);
+});
+
+test('koszt przejazdu', () => {
+  assert.equal(ridePrice({ mode: 'own', price: 12000 }, 1), 12000);
+  assert.equal(ridePrice({ mode: 'own', price: 12000 }, 4), 3000);
+  assert.equal(ridePrice({ mode: 'car', price: 10000 }, 3), 3334);
+  assert.equal(ridePrice({ mode: 'train', price: 6000 }, 3), 6000);
 });

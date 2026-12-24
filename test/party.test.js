@@ -69,7 +69,7 @@ test('dołączenie i zmiany na żywo w obie strony', async () => {
   const atLis = watcher(lis, partyId), atOla = watcher(ola, partyId);
   const start = await atLis.until((s) => s.guests.length === 2);
   assert.deepEqual(start.guests.map((g) => g.name), ['Lis', 'Ola']);
-  assert.equal(start.tabs.length, 7);
+  assert.equal(start.tabs.length, 8);
   assert.equal(start.party.place, 'Nora');
   const food = start.tabs.find((t) => t.kind === 'food').id;
 
@@ -89,9 +89,27 @@ test('dołączenie i zmiany na żywo w obie strony', async () => {
   await host.updateParty({ name: 'Bal w norze' });
   await atOla.until((s) => s.party.name === 'Bal w norze');
   await host.deleteTab(food);
-  const end = await atOla.until((s) => s.tabs.length === 6 && s.items.length === 1);
+  const end = await atOla.until((s) => s.tabs.length === 7 && s.items.length === 1);
   assert.ok(end.items[0].options);
   atLis.stop(); atOla.stop();
+});
+
+test('transport: jedno miejsce na osobę i limit miejsc', async () => {
+  const items = () => getDocs(collection(lis.db, 'parties', partyId, 'items'));
+  const guests = ['lis', 'ola', 'kuba'];
+  await host.addItem('t', { text: 'Auto Lisa', mode: 'own', by: 'lis', price: 12000, seats: 2, riders: { lis: true } });
+  await host.addItem('t', { text: 'Pociąg 8:15', mode: 'train', price: 6000, seats: null, riders: {} });
+  const rides = (await items()).docs.filter((d) => d.data().mode);
+  const car = rides.find((d) => d.data().mode === 'own').id, train = rides.find((d) => d.data().mode === 'train').id;
+  assert.equal(await guest.joinRide(train, 'ola', [], guests), true);
+  const race = await Promise.all([guest.joinRide(car, 'ola', [train], guests), host.joinRide(car, 'kuba', [], guests)]);
+  assert.equal(race.filter(Boolean).length, 1);
+  const after = Object.fromEntries((await items()).docs.map((d) => [d.id, d.data()]));
+  assert.equal(Object.keys(after[car].riders).length, 2);
+  assert.equal('ola' in after[train].riders, !race[0]);
+  await denied(updateDoc(doc(ola.db, 'parties', partyId, 'items', car), { riders: { lis: true, ola: true, kuba: true } }));
+  await denied(guest.addItem('t', { text: 'Rakieta', mode: 'rocket', price: 1, riders: {} }));
+  await guest.leaveRide(car, race[0] ? 'ola' : 'kuba');
 });
 
 test('gość nie ma uprawnień organizatora', async () => {
