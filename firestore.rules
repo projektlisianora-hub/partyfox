@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// WERSJA 3: hasło i transport
+// WERSJA 4: hasło, transport i załączniki
 
 // Link zawiera losowy identyfikator imprezy, którego nie da się wylistować.
 // Sam link pokazuje tylko nazwę i datę. Resztę widzi osoba, która podała hasło
@@ -103,9 +103,33 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['name', 'color', 'kind', 'order'])
           && text(request.resource.data.name, 40)
           && request.resource.data.color.matches('^#[0-9A-Fa-f]{6}$')
-          && request.resource.data.kind in ['shop', 'food', 'guests', 'music', 'cal', 'fun', 'poll', 'travel']
+          && request.resource.data.kind in ['shop', 'food', 'guests', 'music', 'cal', 'fun', 'poll', 'travel', 'files']
           && request.resource.data.order is number;
         allow delete: if isAdmin();
+      }
+
+      // Załączniki: opis pliku osobno, zawartość w kawałkach (dokument mieści najwyżej 1 MB).
+      match /files/{fileId} {
+        allow read, delete: if canEdit();
+        allow create: if canEdit()
+          && request.resource.data.keys().hasOnly(['tab', 'item', 'name', 'type', 'size', 'parts', 'thumb', 'by', 'createdAt'])
+          && text(request.resource.data.tab, 40)
+          && request.resource.data.item is string && request.resource.data.item.size() <= 40
+          && text(request.resource.data.name, 200)
+          && request.resource.data.type is string && request.resource.data.type.size() <= 100
+          && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 5242880
+          && request.resource.data.parts is int && request.resource.data.parts >= 1 && request.resource.data.parts <= 6
+          && request.resource.data.thumb is string && request.resource.data.thumb.size() <= 40000
+          && text(request.resource.data.by, 80);
+
+        match /parts/{part} {
+          allow get, delete: if canEdit();
+          allow create: if canEdit()
+            && part.matches('[0-5]')
+            && request.resource.data.keys().hasOnly(['data'])
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 900000;
+        }
       }
 
       match /items/{itemId} {

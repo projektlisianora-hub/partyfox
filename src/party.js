@@ -1,9 +1,11 @@
 import {
-  collection, deleteField, doc, getDoc, getDocs, onSnapshot, query,
+  Bytes, collection, deleteField, doc, getDoc, getDocs, onSnapshot, query,
   runTransaction, serverTimestamp, Timestamp, updateDoc, where, writeBatch
 } from 'firebase/firestore';
 
 export const MAX_GUESTS = 20;
+export const MAX_FILE = 5 * 1024 * 1024;
+const PART = 900000; // Firestore mieści w dokumencie najwyżej 1 MB
 
 export const DEFAULT_TABS = [
   { name: 'Zakupy', color: '#86BFA8', kind: 'shop' },
@@ -131,7 +133,7 @@ export async function joinParty(db, uid, partyId, name, pass) {
 // saving = są zmiany, które nie dotarły jeszcze na serwer.
 export function watchParty(db, partyId, onChange, onError) {
   const party = doc(db, 'parties', partyId);
-  const state = { party: null, details: null, tabs: null, guests: null, items: null };
+  const state = { party: null, details: null, tabs: null, guests: null, items: null, files: null };
   const meta = {};
   const emit = () => {
     if (Object.values(state).some((value) => value === null)) return;
@@ -148,7 +150,8 @@ export function watchParty(db, partyId, onChange, onError) {
   const sorters = {
     tabs: (a, b) => a.order - b.order || a.id.localeCompare(b.id),
     guests: (a, b) => time(a) - time(b) || a.id.localeCompare(b.id),
-    items: (a, b) => time(a) - time(b) || a.id.localeCompare(b.id)
+    items: (a, b) => time(a) - time(b) || a.id.localeCompare(b.id),
+    files: (a, b) => time(a) - time(b) || a.id.localeCompare(b.id)
   };
   const options = { includeMetadataChanges: true };
   const stops = [onSnapshot(party, options, (snapshot) => {
@@ -165,7 +168,11 @@ export function watchParty(db, partyId, onChange, onError) {
       state[name] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sorters[name]);
       meta[name] = snapshot.metadata;
       emit();
-    }, onError));
+    }, name !== 'files' ? onError : () => {
+      // Starsza wersja reguł w konsoli: aplikacja działa dalej, tylko bez załączników.
+      state.files = false;
+      emit();
+    }));
   }
   return () => stops.forEach((stop) => stop());
 }
@@ -181,6 +188,10 @@ export function partyActions(db, uid, partyId) {
       refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
       await batch.commit();
     }
+  };
+  const removeFiles = async (source) => {
+    const found = await getDocs(source).catch((error) => { if (error.code === 'permission-denied') return { docs: [] }; throw error; });
+    for (const file of found.docs) await removeAll([file.ref, ...Array.from({ length: file.data().parts }, (_, i) => doc(file.ref, 'parts', String(i)))]);
   };
   const refsOf = async (source) => (await getDocs(source)).docs.map((d) => d.ref);
 
@@ -201,7 +212,14 @@ export function partyActions(db, uid, partyId) {
 
     addTab: (tab) => writeBatch(db).set(doc(collection(party, 'tabs')), tab).commit(),
     updateTab: (id, changes) => updateDoc(doc(party, 'tabs', id), changes),
+    // ids w nowej kolejności.
+    reorderTabs(ids) {
+      const batch = writeBatch(db);
+      ids.forEach((id, order) => batch.update(doc(party, 'tabs', id), { order }));
+      return batch.commit();
+    },
     async deleteTab(id) {
+      await removeFiles(query(collection(party, 'files'), where('tab', '==', id)));
       await removeAll(await refsOf(query(collection(party, 'items'), where('tab', '==', id))));
       await removeAll([doc(party, 'tabs', id)]);
     },
@@ -222,6 +240,37 @@ export function partyActions(db, uid, partyId) {
     addItem: (tab, fields) => writeBatch(db).set(doc(collection(party, 'items')), { ...fields, tab, createdAt: serverTimestamp() }).commit(),
     updateItem: (id, changes) => updateDoc(item(id), changes),
     deleteItem: (id) => removeAll([item(id)]),
+    // Cofnięcie usunięcia: ten sam identyfikator, więc wracają też załączniki.
+    restoreItem: ({ id, ...fields }) => writeBatch(db).set(item(id), fields).commit(),
+
+    // meta: { tab, item, name, type, thumb, by }. Opis zapisujemy na końcu, więc nikt nie zobaczy pliku w połowie wysyłania.
+    async addFile(blob, meta, onProgress = () => {}) {
+      if (!blob.size) throw new Error('Ten plik jest pusty.');
+      if (blob.size > MAX_FILE) throw new Error('Plik jest za duży. Limit to 5 MB.');
+      const ref = doc(collection(party, 'files'));
+      const parts = Math.ceil(blob.size / PART);
+      const sent = [];
+      try {
+        for (let i = 0; i < parts; i++) {
+          onProgress(i / parts);
+          const data = Bytes.fromUint8Array(new Uint8Array(await blob.slice(i * PART, (i + 1) * PART).arrayBuffer()));
+          const part = doc(ref, 'parts', String(i));
+          await writeBatch(db).set(part, { data }).commit();
+          sent.push(part);
+        }
+        await writeBatch(db).set(ref, { ...meta, size: blob.size, parts, createdAt: serverTimestamp() }).commit();
+      } catch (error) {
+        removeAll(sent).catch(() => {});
+        throw error;
+      }
+      return ref.id;
+    },
+    async readFile({ id, parts, type }) {
+      const pieces = await Promise.all(Array.from({ length: parts }, (_, i) => getDoc(doc(party, 'files', id, 'parts', String(i)))));
+      if (pieces.some((piece) => !piece.exists())) throw new Error('Tego pliku już nie ma.');
+      return new Blob(pieces.map((piece) => piece.data().data.toUint8Array()), { type });
+    },
+    deleteFile: ({ id, parts }) => removeAll([doc(party, 'files', id), ...Array.from({ length: parts }, (_, i) => doc(party, 'files', id, 'parts', String(i)))]),
 
     // „Ja to biorę”: przy jednoczesnym kliknięciu wygrywa pierwsza osoba.
     claim: (id, guestId) => runTransaction(db, async (transaction) => {
@@ -255,6 +304,7 @@ export function partyActions(db, uid, partyId) {
     vote: (id, guestId, option) => updateDoc(item(id), { ['votes.' + guestId]: option === null ? deleteField() : option }),
 
     async deleteParty() {
+      await removeFiles(collection(party, 'files'));
       for (const name of ['items', 'tabs', 'guests']) await removeAll(await refsOf(collection(party, name)));
       await removeAll(await refsOf(collection(party, 'members')));
       // Na końcu, w jednej operacji: po niej nikt nie ma już praw do niczego.

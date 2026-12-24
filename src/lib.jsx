@@ -20,15 +20,17 @@ export const say = (text, action) => show({ text, action });
 
 export function Toast() {
   const [toast, setToast] = useState(null);
+  const ref = useRef();
   show = setToast;
   useEffect(() => {
     if (!toast) return;
+    ref.current.showPopover?.(); // nad otwartym oknem dialogowym
     const timer = setTimeout(() => setToast(null), toast.action ? 7000 : 4000);
     return () => clearTimeout(timer);
   }, [toast]);
   return (
     <div role="status">
-      {toast && <div class="toast">{toast.text}{toast.action && <button onClick={() => { toast.action.run(); setToast(null); }}>{toast.action.label}</button>}</div>}
+      {toast && <div class="toast" key={toast} ref={ref} popover="manual">{toast.text}{toast.action && <button onClick={() => { toast.action.run(); setToast(null); }}>{toast.action.label}</button>}</div>}
     </div>
   );
 }

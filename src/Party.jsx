@@ -7,6 +7,8 @@ import { Form, longDate, people, run, saved, say, Sheet, siteUrl } from './lib.j
 import { Fox, Night, NightStrip } from './art.jsx';
 import { PartyFields, readParty } from './forms.jsx';
 import { CONTENT, KINDS } from './tabs.jsx';
+import { FilesContext } from './files.jsx';
+import { OrderSheet } from './OrderSheet.jsx';
 
 const COLORS = [['Miedziany', '#E39059'], ['Szałwiowy', '#86BFA8'], ['Różany', '#D397B6'], ['Błękitny', '#93B4E0'], ['Miodowy', '#E3BC68'], ['Srebrny', '#BFC3CC']];
 
@@ -61,7 +63,7 @@ function Start({ state, me, isAdmin, onEdit, onTab }) {
   );
 }
 
-function TabSheet({ tab, tabs, act, onClose, onOpen }) {
+function TabSheet({ tab, tabs, act, hasFiles, onClose, onOpen, onOrder }) {
   const [color, setColor] = useState(tab?.color ?? COLORS[2][1]);
   const [kind, setKind] = useState(tab?.kind ?? 'shop');
   const [sure, setSure] = useState(false);
@@ -71,18 +73,14 @@ function TabSheet({ tab, tabs, act, onClose, onOpen }) {
     else run(act.addTab({ ...fields, order: Math.max(-1, ...tabs.map((t) => t.order)) + 1 }));
     onClose();
   };
-  const move = (step) => {
-    const at = tabs.findIndex((t) => t.id === tab.id), other = tabs[at + step];
-    if (other) { run(act.updateTab(tab.id, { order: other.order })); run(act.updateTab(other.id, { order: tab.order })); }
-  };
   return (
     <Sheet title={tab ? 'Edytuj zakładkę' : 'Nowa zakładka'} onClose={onClose}>
       <Form onSubmit={save} submit="Zapisz zakładkę">
         <label>Nazwa<input name="name" maxLength="40" defaultValue={tab?.name} placeholder={KINDS[kind]} /></label>
         <div class="stack" style="gap: 8px"><b>Kolor</b><div class="swatches">{COLORS.map(([name, hex]) => <button type="button" key={hex} aria-label={name} aria-pressed={color === hex} style={{ background: hex }} onClick={() => setColor(hex)} />)}</div></div>
-        {!tab && <div class="stack" style="gap: 8px"><b>Zawartość</b><div class="two kinds">{Object.entries(KINDS).map(([id, name]) => <button type="button" key={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{name}</button>)}</div></div>}
+        {!tab && <div class="stack" style="gap: 8px"><b>Zawartość</b><div class="two kinds">{Object.entries(KINDS).filter(([id]) => hasFiles || id !== 'files').map(([id, name]) => <button type="button" key={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{name}</button>)}</div></div>}
       </Form>
-      {tab && <div class="two"><button disabled={tabs[0].id === tab.id} onClick={() => move(-1)}>‹ W lewo</button><button disabled={tabs.at(-1).id === tab.id} onClick={() => move(1)}>W prawo ›</button></div>}
+      {tabs.length > 1 && <button onClick={onOrder}>Zmień kolejność zakładek</button>}
       {tab && (sure
         ? <><p>Zniknie też cała zawartość zakładki. Tego nie można cofnąć.</p><button class="danger" onClick={() => { run(act.deleteTab(tab.id)); onOpen('start'); onClose(); }}>Tak, usuń zakładkę</button></>
         : <button class="danger" onClick={() => setSure(true)}>Usuń zakładkę</button>)}
@@ -144,7 +142,7 @@ export function Party({ uid, partyId, me, isAdmin, onLost }) {
   }, [partyId]);
 
   if (!state) return <main class="center"><Fox size={120} /><h1>Lis szuka tropu…</h1></main>;
-  const { party, tabs, guests, items } = state;
+  const { party, tabs, guests, items, files } = state;
   const tab = tabs.find((t) => t.id === tabId);
   const Content = tab && CONTENT[tab.kind];
   const open = (id) => { setTabId(id); scrollTo(0, 0); };
@@ -152,7 +150,7 @@ export function Party({ uid, partyId, me, isAdmin, onLost }) {
   const button = (id, name, color) => <button key={id} aria-current={(tab?.id ?? 'start') === id ? 'page' : undefined} style={{ '--tab': color }} onClick={(e) => { open(id); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest' }); }}>{name}</button>;
 
   return (
-    <div style={{ '--accent': tab?.color ?? '#F2DCA6' }}>
+    <FilesContext.Provider value={{ files, act, me, nameOf }}><div style={{ '--accent': tab?.color ?? '#F2DCA6' }}>
       <header class="party"><NightStrip />
         <div class="wrap">
           <div class="bar"><button class="plain" onClick={() => { location.hash = ''; }}>‹ Imprezy</button>{isAdmin && <button class="go" onClick={() => setSheet('share')}>Zaproś</button>}</div>
@@ -164,6 +162,7 @@ export function Party({ uid, partyId, me, isAdmin, onLost }) {
         {button('start', 'Start', '#F2DCA6')}
         {tabs.map((t) => button(t.id, t.name, t.color))}
         {isAdmin && <button class="icon" aria-label="Dodaj zakładkę" onClick={() => setSheet('new')}>+</button>}
+        {isAdmin && tabs.length > 1 && <button class="icon" aria-label="Zmień kolejność zakładek" onClick={() => setSheet('order')}>⇄</button>}
       </div></nav>
       <div class="rule" />
       <main class="wrap">
@@ -174,7 +173,8 @@ export function Party({ uid, partyId, me, isAdmin, onLost }) {
       </main>
       {sheet === 'share' && <ShareSheet partyId={partyId} onClose={() => setSheet(null)} />}
       {sheet === 'party' && <PartySheet party={party} partyId={partyId} act={act} onClose={() => setSheet(null)} />}
-      {(sheet === 'new' || (sheet === 'tab' && tab)) && <TabSheet tab={sheet === 'tab' ? tab : null} tabs={tabs} act={act} onClose={() => setSheet(null)} onOpen={open} />}
-    </div>
+      {(sheet === 'new' || (sheet === 'tab' && tab)) && <TabSheet tab={sheet === 'tab' ? tab : null} tabs={tabs} act={act} hasFiles={!!files} onClose={() => setSheet((now) => now === 'order' ? now : null)} onOpen={open} onOrder={() => setSheet('order')} />}
+      {sheet === 'order' && <OrderSheet tabs={tabs} act={act} onClose={() => setSheet(null)} />}
+    </div></FilesContext.Provider>
   );
 }

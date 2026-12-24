@@ -112,6 +112,33 @@ test('transport: jedno miejsce na osobę i limit miejsc', async () => {
   await guest.leaveRide(car, race[0] ? 'ola' : 'kuba');
 });
 
+test('załączniki', async () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(65536));
+  const blob = new Blob(Array(30).fill(bytes)); // 2 MB, trzy kawałki
+  const meta = { tab: 't', item: '', name: 'bilet.pdf', type: 'application/pdf', thumb: '', by: 'ola' };
+  const id = await guest.addFile(blob, meta);
+  const list = async () => (await getDocs(collection(lis.db, 'parties', partyId, 'files'))).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const [file] = await list();
+  assert.equal(file.parts, 3);
+  assert.deepEqual(Buffer.from(await (await host.readFile(file)).arrayBuffer()), Buffer.from(await blob.arrayBuffer()));
+  const part = doc(obcy.db, 'parties', partyId, 'files', id, 'parts', '0');
+  await denied(getDoc(part));
+  await denied(getDocs(collection(obcy.db, 'parties', partyId, 'files')));
+  await denied(partyActions(obcy.db, obcy.uid, partyId).addFile(new Blob(['x']), meta));
+  await assert.rejects(guest.addFile(new Blob([new Uint8Array(5 * 1024 * 1024 + 1)]), meta), /za duży/);
+  await host.deleteFile(file);
+  assert.equal((await list()).length, 0);
+  assert.equal((await getDoc(doc(ola.db, 'parties', partyId, 'files', id, 'parts', '2'))).exists(), false);
+});
+
+test('kolejność zakładek', async () => {
+  const ids = async () => (await getDocs(collection(ola.db, 'parties', partyId, 'tabs'))).docs.sort((a, b) => a.data().order - b.data().order).map((d) => d.id);
+  const next = (await ids()).reverse();
+  await denied(guest.reorderTabs(next));
+  await host.reorderTabs(next);
+  assert.deepEqual(await ids(), next);
+});
+
 test('gość nie ma uprawnień organizatora', async () => {
   const [tab] = (await getDocs(collection(ola.db, 'parties', partyId, 'tabs'))).docs;
   await denied(guest.updateParty({ name: 'Moja' }));
