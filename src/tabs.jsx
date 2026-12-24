@@ -190,6 +190,25 @@ function Guests({ guests, me, isAdmin, act }) {
   );
 }
 
+function Poll({ poll, guests, me, act, onEdit }) {
+  const [picked, setPicked] = useState(null);
+  const votes = Object.entries(poll.votes).filter(([id]) => guests.some((g) => g.id === id));
+  const voted = me in poll.votes;
+  const chosen = voted ? poll.votes[me] : picked;
+  const send = async () => { if (!await act.vote(poll.id, me, picked)) say('Twój głos jest już oddany.'); };
+  return (
+    <section class="panel stack" style="gap: 10px">
+      <div class="head"><h3>{poll.text}</h3><button class="plain" onClick={() => onEdit(poll.id)}>Edytuj</button></div>
+      {poll.options.map((option, i) => {
+        const count = votes.filter(([, v]) => v === i).length;
+        return <button class="vote" key={i} disabled={voted} aria-pressed={chosen === i} onClick={() => setPicked(i)}><i style={{ width: (votes.length ? count / votes.length * 100 : 0) + '%' }} /><span>{option}</span><span>{count}</span></button>;
+      })}
+      {!voted && picked !== null && <button class="go" onClick={() => run(send())}>Oddaj głos</button>}
+      <p class="soft">{voted ? 'Twój głos jest oddany.' : picked === null ? 'Wybierz odpowiedź.' : 'Oddanego głosu nie da się zmienić.'} Zagłosowało {votes.length} z {guests.length}.</p>
+    </section>
+  );
+}
+
 function Polls({ tab, items, guests, me, act }) {
   const [adding, setAdding] = useState(false);
   const [editing, edit] = useEdit(items);
@@ -203,18 +222,7 @@ function Polls({ tab, items, guests, me, act }) {
   return (
     <>
       {items.length === 0 && <Empty>Sąd jeszcze nie obraduje. Dodaj pierwszą ankietę.</Empty>}
-      {items.map((poll) => {
-        const votes = Object.entries(poll.votes).filter(([id]) => guests.some((g) => g.id === id));
-        return (
-          <section class="panel stack" style="gap: 10px" key={poll.id}>
-            <div class="head"><h3>{poll.text}</h3><button class="plain" onClick={() => edit(poll.id)}>Edytuj</button></div>
-            {poll.options.map((option, i) => {
-              const count = votes.filter(([, v]) => v === i).length, on = poll.votes[me] === i;
-              return <button class="vote" key={i} aria-pressed={on} onClick={() => run(act.vote(poll.id, me, on ? null : i))}><i style={{ width: (votes.length ? count / votes.length * 100 : 0) + '%' }} /><span>{option}</span><span>{count}</span></button>;
-            })}
-            <p class="soft">Zagłosowało {votes.length} z {guests.length}. {me in poll.votes ? 'Możesz zmienić swój głos.' : 'Dotknij odpowiedzi, żeby zagłosować.'}</p>
-          </section>);
-      })}
+      {items.map((poll) => <Poll key={poll.id} poll={poll} guests={guests} me={me} act={act} onEdit={edit} />)}
       <button class="go" onClick={() => setAdding(true)}>Nowa ankieta</button>
       {adding && <Sheet title="Nowa ankieta" onClose={() => setAdding(false)}><Form onSubmit={create} submit="Dodaj ankietę">
         <label>Pytanie<input name="text" required maxLength="300" /></label>

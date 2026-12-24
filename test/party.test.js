@@ -83,8 +83,8 @@ test('dołączenie i zmiany na żywo w obie strony', async () => {
   await Promise.all([host.vote(poll.id, 'lis', 0), guest.vote(poll.id, 'ola', 1)]);
   const votes = (s) => s.items.find((i) => i.options)?.votes ?? {};
   await atLis.until((s) => votes(s).lis === 0 && votes(s).ola === 1);
-  await guest.vote(poll.id, 'ola', null);
-  await atLis.until((s) => !('ola' in votes(s)));
+  assert.equal(await guest.vote(poll.id, 'ola', 0), false);
+  assert.equal((await getDoc(doc(lis.db, 'parties', partyId, 'items', poll.id))).data().votes.ola, 1);
 
   await host.updateParty({ name: 'Bal w norze' });
   await atOla.until((s) => s.party.name === 'Bal w norze');

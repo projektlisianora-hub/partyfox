@@ -300,8 +300,13 @@ export function partyActions(db, uid, partyId) {
     }),
     leaveRide: (id, guestId) => updateDoc(item(id), { ['riders.' + guestId]: deleteField() }),
 
-    // Jeden głos na osobę. option === null wycofuje głos.
-    vote: (id, guestId, option) => updateDoc(item(id), { ['votes.' + guestId]: option === null ? deleteField() : option }),
+    // Jeden głos na osobę, bez możliwości zmiany. Zwraca false, jeśli ta osoba już głosowała.
+    vote: (id, guestId, option) => runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(item(id));
+      if (!snapshot.exists() || guestId in snapshot.data().votes) return false;
+      transaction.update(item(id), { ['votes.' + guestId]: option });
+      return true;
+    }),
 
     async deleteParty() {
       await removeFiles(collection(party, 'files'));
