@@ -2,7 +2,7 @@
 
 Wspólne planowanie małych imprez (do 20 osób), bez zakładania kont.
 
-Na razie jest tu warstwa danych: zapis, zmiany na żywo, reguły dostępu i podział kosztów. Interfejs powstanie po akceptacji wyglądu.
+Strona: https://projektlisianora-hub.github.io/partyfox/
 
 ## Jak to działa
 
@@ -15,10 +15,17 @@ Na razie jest tu warstwa danych: zapis, zmiany na żywo, reguły dostępu i podz
 | --- | --- |
 | `src/firebase.js` | połączenie z bazą i ciche logowanie |
 | `src/party.js` | imprezy, dołączanie, zakładki, wpisy, nasłuch na żywo |
-| `src/costs.js` | ceny i podział kosztów |
+| `src/costs.js` | ceny, rozliczenie zakupów i koszt przejazdu |
+| `src/weather.js` | pogoda z Open-Meteo (tylko do użytku niekomercyjnego) |
+| `src/main.jsx`, `src/Party.jsx`, `src/tabs.jsx` | ekrany: zaproszenie, impreza, zakładki |
+| `src/art.jsx`, `src/style.css` | lis i wygląd |
 | `firestore.rules` | reguły dostępu, wklejane w konsoli Firebase |
 
 Konfiguracja w `src/firebase.js` jest jawna z założenia. Danych pilnują reguły.
+
+## Praca nad kodem
+
+`npm run dev:emulator` uruchamia aplikację z lokalną bazą. Każda zmiana na gałęzi `main` publikuje stronę. Zmiany w `firestore.rules` trzeba wkleić ręcznie w konsoli Firebase.
 
 ## Testy
 

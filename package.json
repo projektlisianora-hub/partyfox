@@ -3,14 +3,21 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "dev:emulator": "VITE_EMULATOR=1 firebase emulators:exec --only auth,firestore --project partyfox-afb77 vite",
+    "build": "vite build",
     "test:unit": "node --test test/costs.test.js",
     "test:db": "firebase emulators:exec --only auth,firestore --project demo-partyfox \"node --test test/party.test.js\"",
     "test": "npm run test:unit && npm run test:db"
   },
   "dependencies": {
-    "firebase": "^13.5.1"
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource/marcellus": "^5.3.1",
+    "firebase": "^13.5.1",
+    "preact": "^11.3.0"
   },
   "devDependencies": {
-    "firebase-tools": "^14.27.0"
+    "firebase-tools": "^14.27.0",
+    "vite": "^8.4.6"
   }
 }
