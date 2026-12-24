@@ -1,0 +1,214 @@
+import {
+  collection, deleteField, doc, getDoc, getDocs, onSnapshot, query,
+  runTransaction, serverTimestamp, Timestamp, updateDoc, where, writeBatch
+} from 'firebase/firestore';
+
+export const MAX_GUESTS = 20;
+
+export const DEFAULT_TABS = [
+  { name: 'Zakupy', color: '#2F5D50', kind: 'shop' },
+  { name: 'Potrawy', color: '#A84C1C', kind: 'food' },
+  { name: 'Goście', color: '#2C4A6E', kind: 'guests' },
+  { name: 'PartyCourt', color: '#6B3350', kind: 'poll' },
+  { name: 'Playlista', color: '#85600E', kind: 'music' },
+  { name: 'Atrakcje', color: '#A84C1C', kind: 'fun' },
+  { name: 'Kalendarz', color: '#3A3D42', kind: 'cal' }
+];
+
+const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 znaki, bez mylących l, o, 0, 1
+
+export function randomId(length = 24) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(length)), (byte) => ALPHABET[byte % 32]).join('');
+}
+
+// To samo imię daje ten sam identyfikator, więc powrót z innego telefonu
+// nie tworzy drugiej osoby na liście.
+export function guestIdFor(name) {
+  const plain = name.trim().toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '');
+  return plain.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+}
+
+function cleanName(name) {
+  const clean = name.trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!guestIdFor(clean)) throw new Error('Wpisz imię.');
+  return clean;
+}
+
+// Link gościa: #<impreza>. Link organizatora: #<impreza>.<klucz>
+export function parseLink(hash) {
+  const match = /^#?([a-z0-9]{20,})(?:\.([a-z0-9]{20,}))?$/.exec(hash);
+  return match ? { partyId: match[1], adminKey: match[2] || null } : null;
+}
+
+export function makeLink(baseUrl, partyId, adminKey) {
+  return baseUrl.split('#')[0] + '#' + partyId + (adminKey ? '.' + adminKey : '');
+}
+
+export async function createParty(db, uid, { name, startsAt = null, place = '', note = '', hostName }) {
+  const partyId = randomId();
+  const adminKey = randomId();
+  const host = cleanName(hostName);
+  const hostId = guestIdFor(host);
+  const party = doc(db, 'parties', partyId);
+  const batch = writeBatch(db);
+  batch.set(party, {
+    name: name.trim(), place, note, createdBy: uid,
+    startsAt: startsAt ? Timestamp.fromDate(startsAt) : null, createdAt: serverTimestamp()
+  });
+  batch.set(doc(party, 'private', 'key'), { key: adminKey });
+  batch.set(doc(party, 'admins', uid), { key: adminKey });
+  batch.set(doc(party, 'members', uid), { guestId: hostId });
+  batch.set(doc(party, 'guests', hostId), { name: host, createdAt: serverTimestamp() });
+  await batch.commit();
+
+  // Zakładki osobno: reguły sprawdzają, czy organizator już istnieje.
+  const tabs = writeBatch(db);
+  DEFAULT_TABS.forEach((tab, order) => tabs.set(doc(collection(party, 'tabs')), { ...tab, order }));
+  await tabs.commit();
+  return { partyId, adminKey };
+}
+
+// Dane na zaproszenie, dostępne przed dołączeniem.
+export async function getInvitation(db, partyId) {
+  const snapshot = await getDoc(doc(db, 'parties', partyId));
+  return snapshot.exists() ? { id: partyId, ...snapshot.data() } : null;
+}
+
+export async function becomeAdmin(db, uid, partyId, adminKey) {
+  const ref = doc(db, 'parties', partyId, 'admins', uid);
+  if ((await getDoc(ref)).exists()) return;
+  await writeBatch(db).set(ref, { key: adminKey }).commit();
+}
+
+export async function getAccess(db, uid, partyId) {
+  const [admin, member] = await Promise.all([
+    getDoc(doc(db, 'parties', partyId, 'admins', uid)),
+    getDoc(doc(db, 'parties', partyId, 'members', uid))
+  ]);
+  return { isAdmin: admin.exists(), guestId: member.exists() ? member.data().guestId : null };
+}
+
+export async function joinParty(db, uid, partyId, name) {
+  const clean = cleanName(name);
+  const guestId = guestIdFor(clean);
+  const party = doc(db, 'parties', partyId);
+  const join = (withGuest) => {
+    const batch = writeBatch(db);
+    if (withGuest) batch.set(doc(party, 'guests', guestId), { name: clean, createdAt: serverTimestamp() });
+    batch.set(doc(party, 'members', uid), { guestId });
+    return batch.commit();
+  };
+  // Najpierw jako osoba już dopisana do listy. Reguły odmówią, jeśli jej tam nie ma.
+  try {
+    await join(false);
+  } catch (error) {
+    if (error.code !== 'permission-denied') throw error;
+    await join(true);
+  }
+  return guestId;
+}
+
+// Nasłuch na żywo. Wywołuje onChange przy każdej zmianie u kogokolwiek.
+// saving = są zmiany, które nie dotarły jeszcze na serwer.
+export function watchParty(db, partyId, onChange, onError) {
+  const party = doc(db, 'parties', partyId);
+  const state = { party: null, tabs: null, guests: null, items: null };
+  const meta = {};
+  const emit = () => {
+    if (Object.values(state).some((value) => value === null)) return;
+    const all = Object.values(meta);
+    onChange({
+      ...state,
+      saving: all.some((m) => m.hasPendingWrites),
+      offline: all.some((m) => m.fromCache)
+    });
+  };
+  const time = (item) => item.createdAt?.toMillis() ?? Infinity;
+  const sorters = {
+    tabs: (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+    guests: (a, b) => time(a) - time(b) || a.id.localeCompare(b.id),
+    items: (a, b) => time(a) - time(b) || a.id.localeCompare(b.id)
+  };
+  const options = { includeMetadataChanges: true };
+  const stops = [onSnapshot(party, options, (snapshot) => {
+    state.party = snapshot.exists() ? { id: partyId, ...snapshot.data() } : false; // false: impreza usunięta
+    meta.party = snapshot.metadata;
+    emit();
+  }, onError)];
+  for (const name of Object.keys(sorters)) {
+    stops.push(onSnapshot(collection(party, name), options, (snapshot) => {
+      state[name] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sorters[name]);
+      meta[name] = snapshot.metadata;
+      emit();
+    }, onError));
+  }
+  return () => stops.forEach((stop) => stop());
+}
+
+// Zapisy użytkownika. Obietnica kończy się po potwierdzeniu przez serwer,
+// a ekran odświeża się od razu przez watchParty.
+export function partyActions(db, uid, partyId) {
+  const party = doc(db, 'parties', partyId);
+  const item = (id) => doc(party, 'items', id);
+  const removeAll = async (refs) => {
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+  };
+  const refsOf = async (source) => (await getDocs(source)).docs.map((d) => d.ref);
+
+  return {
+    updateParty(changes) {
+      const next = { ...changes };
+      if (next.startsAt) next.startsAt = Timestamp.fromDate(next.startsAt);
+      return updateDoc(party, next);
+    },
+    async getAdminKey() {
+      return (await getDoc(doc(party, 'private', 'key'))).data().key;
+    },
+
+    addTab: (tab) => writeBatch(db).set(doc(collection(party, 'tabs')), tab).commit(),
+    updateTab: (id, changes) => updateDoc(doc(party, 'tabs', id), changes),
+    async deleteTab(id) {
+      await removeAll(await refsOf(query(collection(party, 'items'), where('tab', '==', id))));
+      await removeAll([doc(party, 'tabs', id)]);
+    },
+
+    async addGuest(name) {
+      const clean = cleanName(name);
+      const ref = doc(party, 'guests', guestIdFor(clean));
+      const guests = await getDocs(collection(party, 'guests'));
+      if (guests.docs.some((d) => d.id === ref.id)) throw new Error('Ta osoba jest już na liście.');
+      if (guests.size >= MAX_GUESTS) throw new Error('Lista gości jest pełna (20 osób).');
+      await writeBatch(db).set(ref, { name: clean, createdAt: serverTimestamp() }).commit();
+    },
+    removeGuest: (id) => removeAll([doc(party, 'guests', id)]),
+
+    addItem: (tab, fields) => writeBatch(db).set(doc(collection(party, 'items')), { ...fields, tab, createdAt: serverTimestamp() }).commit(),
+    updateItem: (id, changes) => updateDoc(item(id), changes),
+    deleteItem: (id) => removeAll([item(id)]),
+
+    // „Ja to biorę”: przy jednoczesnym kliknięciu wygrywa pierwsza osoba.
+    claim: (id, guestId) => runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(item(id));
+      if (!snapshot.exists()) return false;
+      const { by } = snapshot.data();
+      if (by && by !== guestId) return false;
+      transaction.update(item(id), { by: guestId });
+      return true;
+    }),
+    release: (id) => updateDoc(item(id), { by: null }),
+
+    // Jeden głos na osobę. option === null wycofuje głos.
+    vote: (id, guestId, option) => updateDoc(item(id), { ['votes.' + guestId]: option === null ? deleteField() : option }),
+
+    async deleteParty() {
+      for (const name of ['items', 'tabs', 'guests']) await removeAll(await refsOf(collection(party, name)));
+      await removeAll(await refsOf(collection(party, 'members')));
+      // Na końcu, w jednej operacji: po niej nikt nie ma już praw do niczego.
+      await removeAll([doc(party, 'private', 'key'), doc(party, 'admins', uid), party]);
+    }
+  };
+}

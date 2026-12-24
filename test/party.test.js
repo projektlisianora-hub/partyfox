@@ -1,0 +1,131 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
+import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  becomeAdmin, createParty, getAccess, getInvitation, joinParty, makeLink, parseLink, partyActions, watchParty
+} from '../src/party.js';
+
+const apps = [];
+async function person(name) {
+  const app = initializeApp({ projectId: 'demo-partyfox', apiKey: 'demo' }, name);
+  apps.push(app);
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  return { db, uid: (await signInAnonymously(auth)).user.uid };
+}
+const denied = (promise) => assert.rejects(promise, { code: 'permission-denied' });
+
+// Czeka, aż stan u danej osoby spełni warunek.
+function watcher(who, partyId) {
+  let latest, waiting = [];
+  const stop = watchParty(who.db, partyId, (state) => {
+    latest = state;
+    waiting = waiting.filter((w) => !(w.check(state) && (w.resolve(state), true)));
+  }, () => {});
+  return {
+    stop,
+    until: (check) => latest && check(latest) ? Promise.resolve(latest) : new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Zmiana nie dotarła w 5 s: ' + check)), 5000);
+      waiting.push({ check, resolve: (state) => { clearTimeout(timer); resolve(state); } });
+    })
+  };
+}
+
+let lis, ola, obcy, partyId, adminKey, host, guest;
+before(async () => {
+  [lis, ola, obcy] = await Promise.all(['lis', 'ola', 'obcy'].map(person));
+  ({ partyId, adminKey } = await createParty(lis.db, lis.uid, {
+    name: 'Sylwester', hostName: 'Lis', startsAt: new Date(2026, 11, 31, 20), place: 'Nora'
+  }));
+  host = partyActions(lis.db, lis.uid, partyId);
+  guest = partyActions(ola.db, ola.uid, partyId);
+});
+after(() => Promise.all(apps.map(deleteApp)));
+
+test('link', () => {
+  assert.deepEqual(parseLink(new URL(makeLink('https://x.pl/partyfox/#stare', partyId)).hash), { partyId, adminKey: null });
+  assert.deepEqual(parseLink('#' + partyId + '.' + adminKey), { partyId, adminKey });
+  assert.equal(parseLink('#costam'), null);
+});
+
+test('przed dołączeniem widać tylko zaproszenie', async () => {
+  assert.equal((await getInvitation(ola.db, partyId)).name, 'Sylwester');
+  await denied(getDocs(collection(obcy.db, 'parties')));
+  for (const name of ['guests', 'tabs', 'items', 'members']) await denied(getDocs(collection(obcy.db, 'parties', partyId, name)));
+  await denied(getDoc(doc(obcy.db, 'parties', partyId, 'private', 'key')));
+  await denied(partyActions(obcy.db, obcy.uid, partyId).addItem('t', { text: 'x' }));
+});
+
+test('dołączenie i zmiany na żywo w obie strony', async () => {
+  await joinParty(ola.db, ola.uid, partyId, '  Ola ');
+  assert.deepEqual(await getAccess(ola.db, ola.uid, partyId), { isAdmin: false, guestId: 'ola' });
+  const atLis = watcher(lis, partyId), atOla = watcher(ola, partyId);
+  const start = await atLis.until((s) => s.guests.length === 2);
+  assert.deepEqual(start.guests.map((g) => g.name), ['Lis', 'Ola']);
+  assert.equal(start.tabs.length, 7);
+  const food = start.tabs.find((t) => t.kind === 'food').id;
+
+  await guest.addItem(food, { text: 'Bigos', by: null });
+  const { items: [bigos] } = await atLis.until((s) => s.items.length === 1);
+  const results = await Promise.all([host.claim(bigos.id, 'lis'), guest.claim(bigos.id, 'ola')]);
+  assert.equal(results.filter(Boolean).length, 1);
+
+  await host.addItem(start.tabs.find((t) => t.kind === 'poll').id, { text: 'Motyw?', options: ['Las', 'Lata 20.'], votes: {} });
+  const poll = (await atOla.until((s) => s.items.length === 2)).items.find((i) => i.options);
+  await Promise.all([host.vote(poll.id, 'lis', 0), guest.vote(poll.id, 'ola', 1)]);
+  const votes = (s) => s.items.find((i) => i.options)?.votes ?? {};
+  await atLis.until((s) => votes(s).lis === 0 && votes(s).ola === 1);
+  await guest.vote(poll.id, 'ola', null);
+  await atLis.until((s) => !('ola' in votes(s)));
+
+  await host.updateParty({ name: 'Bal w norze' });
+  await atOla.until((s) => s.party.name === 'Bal w norze');
+  await host.deleteTab(food);
+  const end = await atOla.until((s) => s.tabs.length === 6 && s.items.length === 1);
+  assert.ok(end.items[0].options);
+  atLis.stop(); atOla.stop();
+});
+
+test('gość nie ma uprawnień organizatora', async () => {
+  const [tab] = (await getDocs(collection(ola.db, 'parties', partyId, 'tabs'))).docs;
+  await denied(guest.updateParty({ name: 'Moja' }));
+  await denied(guest.updateTab(tab.id, { name: 'Moja' }));
+  await denied(guest.deleteTab(tab.id));
+  await denied(guest.removeGuest('lis'));
+  await denied(guest.getAdminKey());
+  await denied(guest.deleteParty());
+  await denied(setDoc(doc(ola.db, 'parties', partyId, 'admins', ola.uid), { key: 'zgaduje-zgaduje-zgaduje' }));
+  await denied(setDoc(doc(ola.db, 'parties', partyId, 'members', obcy.uid), { guestId: 'ola' }));
+});
+
+test('błędne dane są odrzucane', async () => {
+  await denied(guest.addItem('t', { text: '' }));
+  await denied(guest.addItem('t', { text: 'x', url: 'javascript:alert(1)' }));
+  await denied(guest.addItem('t', { text: 'x', price: -5 }));
+  await denied(guest.addItem('t', { text: 'x', cokolwiek: 1 }));
+  await denied(updateDoc(doc(lis.db, 'parties', partyId), { createdBy: 'inny' }));
+});
+
+test('lista gości: duplikaty i limit 20 osób', async () => {
+  await assert.rejects(host.addGuest('OLA'), /już na liście/);
+  for (let i = 3; i <= 20; i++) await host.addGuest('Gość ' + i);
+  await assert.rejects(host.addGuest('Gość 21'), /pełna/);
+});
+
+test('powrót z innego telefonu', async () => {
+  const [phone, laptop] = await Promise.all(['ola-2', 'lis-2'].map(person));
+  assert.equal(await joinParty(phone.db, phone.uid, partyId, 'ola'), 'ola');
+  await becomeAdmin(laptop.db, laptop.uid, partyId, await host.getAdminKey());
+  await partyActions(laptop.db, laptop.uid, partyId).updateParty({ note: 'Hasło: rudy ogon' });
+  assert.equal((await getInvitation(phone.db, partyId)).note, 'Hasło: rudy ogon');
+  assert.equal((await getDocs(collection(phone.db, 'parties', partyId, 'guests'))).size, 20);
+});
+
+test('usunięcie imprezy', async () => {
+  await host.deleteParty();
+  assert.equal(await getInvitation(ola.db, partyId), null);
+});

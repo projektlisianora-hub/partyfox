@@ -1,0 +1,109 @@
+rules_version = '2';
+
+// Dostęp opiera się na linku: identyfikator imprezy jest losowy i nie da się
+// go wylistować. Kto zna link, może dołączyć. Kto zna też klucz organizatora,
+// może zmieniać dane imprezy i zakładki.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /parties/{partyId} {
+      function base() { return /databases/$(database)/documents/parties/$(partyId); }
+      function signedIn() { return request.auth != null; }
+      function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/parties/$(partyId)/admins/$(request.auth.uid)); }
+      function isMember() { return signedIn() && exists(/databases/$(database)/documents/parties/$(partyId)/members/$(request.auth.uid)); }
+      function canEdit() { return isMember() || isAdmin(); }
+      function text(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
+
+      function validParty(d) {
+        return d.keys().hasOnly(['name', 'startsAt', 'place', 'note', 'createdBy', 'createdAt'])
+          && text(d.name, 80)
+          && (d.startsAt == null || d.startsAt is timestamp)
+          && d.place is string && d.place.size() <= 200
+          && d.note is string && d.note.size() <= 1000;
+      }
+
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && partyId.size() >= 20
+        && validParty(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin()
+        && validParty(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+
+      // Klucz organizatora: widzi go tylko organizator.
+      match /private/key {
+        allow get: if isAdmin();
+        allow create: if signedIn()
+          && !exists(base())
+          && getAfter(base()).data.createdBy == request.auth.uid
+          && request.resource.data.keys().hasOnly(['key'])
+          && request.resource.data.key is string
+          && request.resource.data.key.size() >= 20;
+        allow delete: if isAdmin();
+      }
+
+      match /admins/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['key'])
+          && request.resource.data.key == getAfter(/databases/$(database)/documents/parties/$(partyId)/private/key).data.key;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      // Powiązanie przeglądarki z osobą na liście gości.
+      match /members/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && existsAfter(base())
+          && request.resource.data.keys().hasOnly(['guestId'])
+          && existsAfter(/databases/$(database)/documents/parties/$(partyId)/guests/$(request.resource.data.guestId));
+        allow list, delete: if isAdmin();
+      }
+
+      match /guests/{guestId} {
+        allow read: if canEdit();
+        // getAfter: gość dopisuje siebie w tej samej operacji, w której dołącza.
+        allow create: if signedIn()
+          && (canEdit() || getAfter(/databases/$(database)/documents/parties/$(partyId)/members/$(request.auth.uid)).data.guestId == guestId)
+          && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+          && text(request.resource.data.name, 40);
+        allow delete: if isAdmin();
+      }
+
+      match /tabs/{tabId} {
+        allow read: if canEdit();
+        allow create, update: if isAdmin()
+          && request.resource.data.keys().hasOnly(['name', 'color', 'kind', 'order'])
+          && text(request.resource.data.name, 40)
+          && request.resource.data.color.matches('^#[0-9A-Fa-f]{6}$')
+          && request.resource.data.kind in ['shop', 'food', 'guests', 'music', 'cal', 'fun', 'poll']
+          && request.resource.data.order is number;
+        allow delete: if isAdmin();
+      }
+
+      match /items/{itemId} {
+        function validItem(d) {
+          return d.keys().hasOnly(['tab', 'text', 'createdAt', 'by', 'price', 'paidBy', 'done', 'url', 'day', 'time', 'options', 'votes'])
+            && text(d.tab, 40)
+            && text(d.text, 300)
+            && (!('by' in d) || d.by == null || text(d.by, 80))
+            && (!('paidBy' in d) || d.paidBy == null || text(d.paidBy, 80))
+            && (!('price' in d) || (d.price is int && d.price >= 0 && d.price <= 100000000))
+            && (!('done' in d) || d.done is bool)
+            && (!('url' in d) || d.url == '' || (d.url.matches('https://.*') && d.url.size() <= 500))
+            && (!('day' in d) || d.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+            && (!('time' in d) || d.time.matches('([0-9]{2}:[0-9]{2})?'))
+            && (!('options' in d) || (d.options is list && d.options.size() >= 2 && d.options.size() <= 10))
+            && (!('votes' in d) || (d.votes is map && d.votes.size() <= 40));
+        }
+        allow read: if canEdit();
+        allow create, update: if canEdit() && validItem(request.resource.data);
+        allow delete: if canEdit();
+      }
+    }
+  }
+}

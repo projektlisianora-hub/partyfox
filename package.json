@@ -1,0 +1,16 @@
+{
+  "name": "partyfox",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --test test/costs.test.js",
+    "test:db": "firebase emulators:exec --only auth,firestore --project demo-partyfox \"node --test test/party.test.js\"",
+    "test": "npm run test:unit && npm run test:db"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "firebase-tools": "^14.27.0"
+  }
+}
