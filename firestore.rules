@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// WERSJA 5: hasło, transport, załączniki, zadania i budżet
+// WERSJA 6: hasło, transport, załączniki, zadania i budżet
 
 // Link zawiera losowy identyfikator imprezy, którego nie da się wylistować.
 // Sam link pokazuje tylko nazwę i datę. Resztę widzi osoba, która podała hasło
