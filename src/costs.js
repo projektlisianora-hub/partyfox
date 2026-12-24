@@ -61,3 +61,23 @@ export function fuelCost({ usage, km, price }) {
   });
   return litres && distance && perLitre ? Math.round(litres * distance * perLitre) : null; // l/100 km × km × zł = grosze
 }
+
+export function ofKind(kind, tabs, items) {
+  const ids = tabs.filter((tab) => tab.kind === kind).map((tab) => tab.id);
+  return items.filter((item) => ids.includes(item.tab));
+}
+
+export const isBought = (item) => !!(item.done || item.paidBy);
+
+// Wspólny budżet: wpłaty i wpływy minus zakupy i inne koszty. Transport się nie liczy.
+// refunds = ile budżet oddaje osobom, które zapłaciły z własnej kieszeni.
+export function budgetOf(tabs, items, guests) {
+  const sum = (list) => list.reduce((total, item) => total + (item.price || 0), 0);
+  const shopping = ofKind('shop', tabs, items), entries = ofKind('budget', tabs, items);
+  const bought = shopping.filter(isBought), costs = entries.filter((i) => i.flow === 'cost');
+  const shops = sum(bought), other = sum(costs), paidIn = sum(entries) - other;
+  const refunds = guests
+    .map(({ id, name }) => ({ id, name, amount: sum([...bought, ...costs].filter((i) => i.paidBy === id)) }))
+    .filter((refund) => refund.amount > 0);
+  return { paidIn, shops, other, spent: shops + other, left: paidIn - shops - other, planned: sum(shopping) - shops, refunds };
+}

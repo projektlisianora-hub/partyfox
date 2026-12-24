@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { db } from './firebase.js';
 import { makeLink, partyActions, watchParty } from './party.js';
-import { formatPrice, splitCosts } from './costs.js';
+import { budgetOf, formatPrice, splitCosts } from './costs.js';
 import { getForecast } from './weather.js';
 import { Form, longDate, people, run, saved, say, Sheet, siteUrl } from './lib.jsx';
 import { Fox, Night, NightStrip } from './art.jsx';
@@ -42,7 +42,8 @@ function Start({ state, me, isAdmin, onEdit, onTab }) {
   const { party, tabs, guests, items } = state;
   const ofKind = (kind) => { const ids = tabs.filter((t) => t.kind === kind).map((t) => t.id); return items.filter((i) => ids.includes(i.tab)); };
   const where = [party.place, party.city].filter(Boolean).join(', ');
-  const guestsTab = tabs.find((t) => t.kind === 'guests'), foodTab = tabs.find((t) => t.kind === 'food'), shopTab = tabs.find((t) => t.kind === 'shop');
+  const guestsTab = tabs.find((t) => t.kind === 'guests'), foodTab = tabs.find((t) => t.kind === 'food'), shopTab = tabs.find((t) => t.kind === 'shop'), budgetTab = tabs.find((t) => t.kind === 'budget');
+  const { left } = budgetOf(tabs, items, guests);
   const free = ofKind('food').filter((i) => !i.by).length;
   const mine = splitCosts(ofKind('shop'), guests).people.find((p) => p.id === me)?.balance ?? 0;
   return (
@@ -57,7 +58,8 @@ function Start({ state, me, isAdmin, onEdit, onTab }) {
       </dl>
       <div class="two">
         {foodTab && <button class="panel" style="text-align: left; border: 0" onClick={() => onTab(foodTab.id)}><span class="big">{free}</span><br /><span class="soft">wolnych potraw do wzięcia</span></button>}
-        {shopTab && <button class="panel" style="text-align: left; border: 0" onClick={() => onTab(shopTab.id)}><span class="big">{formatPrice(Math.abs(mine))}</span><br /><span class="soft">{mine > 0 ? 'do zwrotu dla Ciebie' : mine < 0 ? 'do dopłaty za zakupy' : 'zakupy rozliczone'}</span></button>}
+        {budgetTab && <button class="panel" style="text-align: left; border: 0" onClick={() => onTab(budgetTab.id)}><span class="big">{formatPrice(Math.abs(left))}</span><br /><span class="soft">{left < 0 ? 'brakuje w budżecie' : 'zostało w budżecie'}</span></button>}
+        {!budgetTab && shopTab && <button class="panel" style="text-align: left; border: 0" onClick={() => onTab(shopTab.id)}><span class="big">{formatPrice(Math.abs(mine))}</span><br /><span class="soft">{mine > 0 ? 'do zwrotu dla Ciebie' : mine < 0 ? 'do dopłaty za zakupy' : 'zakupy rozliczone'}</span></button>}
       </div>
     </>
   );
@@ -80,7 +82,7 @@ function TabSheet({ tab, tabs, act, hasFiles, onClose, onOpen, onOrder }) {
       <Form onSubmit={save} submit="Zapisz zakładkę">
         <label>Nazwa<input name="name" maxLength="40" defaultValue={tab?.name} placeholder={KINDS[kind]} /></label>
         <div class="stack" style="gap: 8px"><b>Kolor</b><div class="swatches">{COLORS.map(([name, hex]) => <button type="button" key={hex} aria-label={name} aria-pressed={color === hex} style={{ background: hex }} onClick={() => setColor(hex)} />)}</div></div>
-        {!tab && <div class="stack" style="gap: 8px"><b>Zawartość</b><div class="two kinds">{Object.entries(KINDS).filter(([id]) => hasFiles || id !== 'files').map(([id, name]) => <button type="button" key={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{name}</button>)}</div></div>}
+        {!tab && <div class="stack" style="gap: 8px"><b>Zawartość</b><div class="two kinds">{Object.entries(KINDS).filter(([id]) => (hasFiles || id !== 'files') && !(['budget', 'stats'].includes(id) && tabs.some((t) => t.kind === id))).map(([id, name]) => <button type="button" key={id} aria-pressed={kind === id} onClick={() => setKind(id)}>{name}</button>)}</div></div>}
       </Form>
       {tabs.length > 1 && <button onClick={onOrder}>Zmień kolejność zakładek</button>}
       {tab && (sure
@@ -172,7 +174,7 @@ export function Party({ uid, partyId, me, isAdmin, onLost }) {
         {!tab && <Start state={state} me={me} isAdmin={isAdmin} onEdit={() => setSheet('party')} onTab={open} />}
         {tab && <div class="head"><h2>{tab.name}</h2>{isAdmin && <button onClick={() => setSheet('tab')}>Edytuj zakładkę</button>}</div>}
         {tab && !Content && <p class="soft">Odśwież stronę, żeby zobaczyć tę zakładkę.</p>}
-        {Content && <Content key={tab.id} tab={tab} items={items.filter((i) => i.tab === tab.id)} guests={guests} me={me} isAdmin={isAdmin} act={act} nameOf={nameOf} party={party} />}
+        {Content && <Content key={tab.id} tab={tab} items={items.filter((i) => i.tab === tab.id)} all={items} tabs={tabs} guests={guests} me={me} isAdmin={isAdmin} act={act} nameOf={nameOf} party={party} />}
       </main>
       {sheet === 'share' && <ShareSheet partyId={partyId} onClose={() => setSheet(null)} />}
       {sheet === 'party' && <PartySheet party={party} partyId={partyId} act={act} onClose={() => setSheet(null)} />}

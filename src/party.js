@@ -238,6 +238,11 @@ export function partyActions(db, uid, partyId) {
     },
 
     addItem: (tab, fields) => writeBatch(db).set(doc(collection(party, 'items')), { ...fields, tab, createdAt: serverTimestamp() }).commit(),
+    // Anonimowa wpłata: bez osoby i bez prawdziwej godziny. Zwraca id, żeby przeglądarka wpłacającego mogła ją wycofać.
+    addPayment(tab, price) {
+      const ref = doc(collection(party, 'items'));
+      return { id: ref.id, saved: writeBatch(db).set(ref, { tab, flow: 'pay', text: 'Wpłata', price, createdAt: Timestamp.fromMillis(0) }).commit() };
+    },
     updateItem: (id, changes) => updateDoc(item(id), changes),
     deleteItem: (id) => removeAll([item(id)]),
     // Cofnięcie usunięcia: wpis wraca na swoje miejsce.

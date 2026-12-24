@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatPrice, fuelCost, parsePrice, ridePrice, settle, splitCosts } from '../src/costs.js';
+import { budgetOf, formatPrice, fuelCost, parsePrice, ridePrice, settle, splitCosts } from '../src/costs.js';
 
 const guests = ['lis', 'ola', 'kuba'].map((id) => ({ id, name: id }));
 
@@ -43,4 +43,17 @@ test('koszt paliwa', () => {
   assert.equal(fuelCost({ usage: '7', km: '1 000', price: '6' }), 42000);
   assert.equal(fuelCost({ usage: '', km: '240', price: '6' }), null);
   assert.equal(fuelCost({ usage: 'dużo', km: '240', price: '6' }), null);
+});
+
+test('budżet: zakupy i inne koszty, bez transportu', () => {
+  const tabs = [{ id: 's', kind: 'shop' }, { id: 'b', kind: 'budget' }, { id: 't', kind: 'travel' }];
+  const items = [
+    { tab: 'b', flow: 'pay', price: 10000 }, { tab: 'b', flow: 'pay', price: 5000 }, { tab: 'b', flow: 'income', price: 2000 },
+    { tab: 'b', flow: 'cost', price: 3000, paidBy: 'ola' }, { tab: 'b', flow: 'cost', price: 500, paidBy: null },
+    { tab: 's', price: 4000, paidBy: 'ola', done: true }, { tab: 's', price: 1000, paidBy: null, done: false },
+    { tab: 't', mode: 'own', price: 90000, riders: {} }
+  ];
+  assert.deepEqual(budgetOf(tabs, items, guests), {
+    paidIn: 17000, shops: 4000, other: 3500, spent: 7500, left: 9500, planned: 1000, refunds: [{ id: 'ola', name: 'ola', amount: 7000 }]
+  });
 });

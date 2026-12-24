@@ -1,19 +1,20 @@
 import { useState } from 'preact/hooks';
-import { formatPrice, fuelCost, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
+import { budgetOf, formatPrice, fuelCost, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
 import { dayKey, Form, run, say, Sheet } from './lib.jsx';
 import { MAX_GUESTS } from './party.js';
 import { Files } from './files.jsx';
+import { Budget, Refunds, Stats } from './budget.jsx';
 
-export const KINDS = { shop: 'Lista zakupów', food: 'Potrawy i przekąski', tasks: 'Zadania do wykonania', travel: 'Transport', guests: 'Lista gości', poll: 'Ankiety', music: 'Playlista', fun: 'Atrakcje', cal: 'Kalendarz', files: 'Zdjęcia i pliki' };
+export const KINDS = { shop: 'Lista zakupów', food: 'Potrawy i przekąski', tasks: 'Zadania do wykonania', travel: 'Transport', guests: 'Lista gości', poll: 'Ankiety', music: 'Playlista', fun: 'Atrakcje', cal: 'Kalendarz', budget: 'Budżet', stats: 'Statystyki', files: 'Zdjęcia i pliki' };
 
-const need = (text) => { const clean = text.trim(); if (!clean) throw new Error('Wpisz nazwę.'); return clean; };
-const money = (text) => { if (!text.trim()) return 0; const price = parsePrice(text); if (price === null) throw new Error('Wpisz kwotę, na przykład 25 albo 12,50.'); return price; };
-const plain = (price) => price ? String(price / 100).replace('.', ',') : '';
+export const need = (text) => { const clean = text.trim(); if (!clean) throw new Error('Wpisz nazwę.'); return clean; };
+export const money = (text) => { if (!text.trim()) return 0; const price = parsePrice(text); if (price === null) throw new Error('Wpisz kwotę, na przykład 25 albo 12,50.'); return price; };
+export const plain = (price) => price ? String(price / 100).replace('.', ',') : '';
 const link = (text) => { const url = text.trim(); if (url && !/^https:\/\/\S+$/.test(url)) throw new Error('Link musi zaczynać się od https://'); return url; };
 const Empty = ({ children }) => <p class="soft">{children}</p>;
 
 // Dopisywanie w jednym wierszu. Pole czyści się od razu, żeby wpisywać dalej.
-function Add({ onAdd, children }) {
+export function Add({ onAdd, children }) {
   const submit = (event) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -28,7 +29,7 @@ function Add({ onAdd, children }) {
 }
 
 // Edycja wpisu. Usunięcie można cofnąć.
-function Edit({ item, title = 'Edytuj', act, read, onClose, children }) {
+export function Edit({ item, title = 'Edytuj', act, read, onClose, children }) {
   const save = async (fields) => { const changes = read(fields); run(act.updateItem(item.id, changes)); onClose(); };
   const remove = () => {
     run(act.deleteItem(item.id));
@@ -43,19 +44,22 @@ function Edit({ item, title = 'Edytuj', act, read, onClose, children }) {
   );
 }
 
-const useEdit = (items) => { const [id, setId] = useState(null); return [items.find((i) => i.id === id), setId]; };
-const Row = ({ item, sub, done, onEdit }) => <button class="text" onClick={() => onEdit(item.id)}><span class={done ? 'done' : ''}>{item.text}</span>{sub && <small>{sub}</small>}</button>;
+export const useEdit = (items) => { const [id, setId] = useState(null); return [items.find((i) => i.id === id), setId]; };
+export const Row = ({ item, sub, done, onEdit }) => <button class="text" onClick={() => onEdit(item.id)}><span class={done ? 'done' : ''}>{item.text}</span>{sub && <small>{sub}</small>}</button>;
 
-function Shop({ tab, items, guests, me, act, nameOf }) {
+function Shop({ tab, items, all, tabs, guests, me, act, nameOf }) {
   const [editing, edit] = useEdit(items);
   const { total, unpaid, people } = splitCosts(items, guests);
   const transfers = settle(people);
+  // Gdy jest zakładka z budżetem, zakupy opłaca wspólna pula, a nie goście między sobą.
+  const refunds = tabs.some((t) => t.kind === 'budget') ? budgetOf(tabs, all, guests).refunds : null;
   return (
     <>
       <section class="panel stack">
         <div class="two"><div><p class="soft">Razem</p><p class="big">{formatPrice(total)}</p></div><div><p class="soft">Na osobę</p><p class="big">{formatPrice(guests.length ? Math.ceil(total / guests.length) : 0)}</p></div></div>
-        {unpaid > 0 && <p class="soft">Za {formatPrice(unpaid)} nikt jeszcze nie zapłacił. Rozliczenie pojawi się, gdy wszystko będzie opłacone.</p>}
-        {unpaid === 0 && transfers.length > 0 && <div><h3>Kto komu oddaje</h3><ul class="sums">{transfers.map((t) => <li key={t.from.id + t.to.id}><span>{t.from.name} → {t.to.name}</span><b>{formatPrice(t.amount)}</b></li>)}</ul></div>}
+        {refunds && <><p class="soft">Zakupy opłaca wspólny budżet.</p>{refunds.length > 0 && <Refunds refunds={refunds} />}</>}
+        {!refunds && unpaid > 0 && <p class="soft">Za {formatPrice(unpaid)} nikt jeszcze nie zapłacił. Rozliczenie pojawi się, gdy wszystko będzie opłacone.</p>}
+        {!refunds && unpaid === 0 && transfers.length > 0 && <div><h3>Kto komu oddaje</h3><ul class="sums">{transfers.map((t) => <li key={t.from.id + t.to.id}><span>{t.from.name} → {t.to.name}</span><b>{formatPrice(t.amount)}</b></li>)}</ul></div>}
       </section>
       {items.length === 0 && <Empty>Lista jest pusta. Dopisz pierwszą rzecz.</Empty>}
       <ul class="list">{items.map((item) => (
@@ -120,7 +124,7 @@ function Food({ tab, items, me, act, nameOf }) {
   );
 }
 
-const MODES = {
+export const MODES = {
   plane: { name: 'Samolot', hint: 'np. lot 9:40 z Gdańska', price: 'Cena biletu za osobę' },
   train: { name: 'Pociąg', hint: 'np. 8:15 z Warszawy', price: 'Cena biletu za osobę' },
   car: { name: 'Samochód', hint: 'np. taksówka z dworca', price: 'Koszt całego przejazdu' },
@@ -343,4 +347,4 @@ function Calendar({ tab, items, act, party }) {
   );
 }
 
-export const CONTENT = { shop: Shop, food: Food, tasks: Tasks, travel: Travel, guests: Guests, poll: Polls, music: Music, fun: Fun, cal: Calendar, files: Files };
+export const CONTENT = { shop: Shop, food: Food, tasks: Tasks, travel: Travel, guests: Guests, poll: Polls, music: Music, fun: Fun, cal: Calendar, budget: Budget, stats: Stats, files: Files };

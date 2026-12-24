@@ -97,6 +97,24 @@ test('dołączenie i zmiany na żywo w obie strony', async () => {
   await host.deleteTab(tasks);
   await atOla.until((s) => s.tabs.length === 8 && s.items.length === 2);
 
+  await host.addTab({ name: 'Budżet', color: '#86BFA8', kind: 'budget', order: 8 });
+  const budget = (await atOla.until((s) => s.tabs.length === 9)).tabs.find((t) => t.kind === 'budget').id;
+  const payment = guest.addPayment(budget, 15000);
+  await payment.saved;
+  const seen = (await atLis.until((s) => s.items.length === 3)).items.find((i) => i.id === payment.id);
+  assert.deepEqual(Object.keys(seen).sort(), ['createdAt', 'flow', 'id', 'price', 'tab', 'text']);
+  assert.equal(seen.createdAt.toMillis(), 0);
+  await denied(guest.updateItem(payment.id, { price: 1 }));
+  await denied(guest.addItem(budget, { flow: 'pay', text: 'Wpłata', price: 100, by: 'ola' }));
+  await denied(guest.addItem(budget, { flow: 'income', text: 'Kasa', price: 100 }));
+  await host.addItem(budget, { flow: 'income', text: 'Kasa', price: 100 });
+  await guest.addItem(budget, { flow: 'cost', text: 'Taca', price: 100, paidBy: 'ola' });
+  const income = (await atOla.until((s) => s.items.length === 5)).items.find((i) => i.flow === 'income').id;
+  await denied(guest.deleteItem(income));
+  await guest.deleteItem(payment.id);
+  await host.deleteTab(budget);
+  await atOla.until((s) => s.tabs.length === 8 && s.items.length === 2);
+
   await host.updateParty({ name: 'Bal w norze' });
   await atOla.until((s) => s.party.name === 'Bal w norze');
   await host.deleteTab(food);

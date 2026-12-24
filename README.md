@@ -17,7 +17,7 @@ Strona: https://projektlisianora-hub.github.io/partyfox/
 | `src/party.js` | imprezy, dołączanie, zakładki, wpisy, nasłuch na żywo |
 | `src/costs.js` | ceny, rozliczenie zakupów i koszt przejazdu |
 | `src/weather.js` | pogoda z Open-Meteo (tylko do użytku niekomercyjnego) |
-| `src/main.jsx`, `src/Party.jsx`, `src/tabs.jsx` | ekrany: zaproszenie, impreza, zakładki |
+| `src/main.jsx`, `src/Party.jsx`, `src/tabs.jsx`, `src/budget.jsx` | ekrany: zaproszenie, impreza, zakładki |
 | `src/files.jsx` | załączniki: zdjęcia zmniejszane w przeglądarce, pliki do 5 MB, zapis w kawałkach w Firestore |
 | `src/art.jsx`, `src/style.css` | lis i wygląd |
 | `firestore.rules` | reguły dostępu, wklejane w konsoli Firebase |

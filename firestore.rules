@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// WERSJA 5: hasło, transport, załączniki i zadania
+// WERSJA 5: hasło, transport, załączniki, zadania i budżet
 
 // Link zawiera losowy identyfikator imprezy, którego nie da się wylistować.
 // Sam link pokazuje tylko nazwę i datę. Resztę widzi osoba, która podała hasło
@@ -135,7 +135,7 @@ service cloud.firestore {
 
       match /items/{itemId} {
         function validItem(d) {
-          return d.keys().hasOnly(['tab', 'text', 'createdAt', 'by', 'price', 'paidBy', 'done', 'url', 'day', 'time', 'options', 'votes', 'mode', 'seats', 'riders'])
+          return d.keys().hasOnly(['tab', 'text', 'createdAt', 'by', 'price', 'paidBy', 'done', 'url', 'day', 'time', 'options', 'votes', 'mode', 'seats', 'riders', 'flow'])
             && text(d.tab, 40)
             && text(d.text, 300)
             && (!('by' in d) || d.by == null || text(d.by, 80))
@@ -151,9 +151,19 @@ service cloud.firestore {
             // Nie da się zająć więcej miejsc, niż jest w pojeździe.
             && (!('seats' in d) || d.seats == null || (d.seats is int && d.seats >= 1 && d.seats <= 60 && d.riders.size() <= d.seats));
         }
+        // Budżet: pay = anonimowa wpłata, więc bez śladu, czyja jest. income = wpływ, tylko od organizatora.
+        function validFlow(d) {
+          return !('flow' in d)
+            || (d.flow == 'pay' && d.keys().hasOnly(['tab', 'text', 'createdAt', 'price', 'flow']) && d.text == 'Wpłata' && d.createdAt == timestamp.value(0))
+            || (d.flow == 'income' && isAdmin() && d.keys().hasOnly(['tab', 'text', 'createdAt', 'price', 'flow']))
+            || d.flow == 'cost';
+        }
+        function flow() { return resource.data.get('flow', ''); }
         allow read: if canEdit();
-        allow create, update: if canEdit() && validItem(request.resource.data);
-        allow delete: if canEdit();
+        allow create: if canEdit() && validItem(request.resource.data) && validFlow(request.resource.data);
+        allow update: if canEdit() && validItem(request.resource.data) && validFlow(request.resource.data)
+          && flow() != 'pay' && request.resource.data.get('flow', '') == flow();
+        allow delete: if canEdit() && (flow() != 'income' || isAdmin());
       }
     }
   }
