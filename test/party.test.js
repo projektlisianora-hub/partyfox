@@ -39,7 +39,7 @@ let lis, ola, obcy, partyId, adminKey, host, guest;
 before(async () => {
   [lis, ola, obcy] = await Promise.all(['lis', 'ola', 'obcy'].map(person));
   ({ partyId, adminKey } = await createParty(lis.db, lis.uid, {
-    name: 'Sylwester', hostName: 'Lis', startsAt: new Date(2026, 11, 31, 20), place: 'Nora'
+    name: 'Sylwester', hostName: 'Lis', pass: 'Rudy Ogon', startsAt: new Date(2026, 11, 31, 20), place: 'Nora'
   }));
   host = partyActions(lis.db, lis.uid, partyId);
   guest = partyActions(ola.db, ola.uid, partyId);
@@ -53,20 +53,24 @@ test('link', () => {
 });
 
 test('przed dołączeniem widać tylko zaproszenie', async () => {
-  assert.equal((await getInvitation(ola.db, partyId)).name, 'Sylwester');
+  assert.equal(Object.keys(await getInvitation(ola.db, partyId)).sort().join(), 'createdAt,createdBy,id,name,startsAt');
   await denied(getDocs(collection(obcy.db, 'parties')));
   for (const name of ['guests', 'tabs', 'items', 'members']) await denied(getDocs(collection(obcy.db, 'parties', partyId, name)));
-  await denied(getDoc(doc(obcy.db, 'parties', partyId, 'private', 'key')));
+  await denied(getDoc(doc(obcy.db, 'parties', partyId, 'private', 'access')));
+  await denied(getDoc(doc(obcy.db, 'parties', partyId, 'details', 'main')));
   await denied(partyActions(obcy.db, obcy.uid, partyId).addItem('t', { text: 'x' }));
 });
 
 test('dołączenie i zmiany na żywo w obie strony', async () => {
-  await joinParty(ola.db, ola.uid, partyId, '  Ola ');
+  await assert.rejects(joinParty(obcy.db, obcy.uid, partyId, 'Obcy', 'zgaduję'), /właściwe hasło/);
+  await assert.rejects(joinParty(obcy.db, obcy.uid, partyId, 'Lis', 'zgaduję'), /właściwe hasło/);
+  assert.deepEqual(await joinParty(ola.db, ola.uid, partyId, '  Ola ', ' rudy ogon '), { guestId: 'ola', known: false });
   assert.deepEqual(await getAccess(ola.db, ola.uid, partyId), { isAdmin: false, guestId: 'ola' });
   const atLis = watcher(lis, partyId), atOla = watcher(ola, partyId);
   const start = await atLis.until((s) => s.guests.length === 2);
   assert.deepEqual(start.guests.map((g) => g.name), ['Lis', 'Ola']);
   assert.equal(start.tabs.length, 7);
+  assert.equal(start.party.place, 'Nora');
   const food = start.tabs.find((t) => t.kind === 'food').id;
 
   await guest.addItem(food, { text: 'Bigos', by: null });
@@ -96,10 +100,13 @@ test('gość nie ma uprawnień organizatora', async () => {
   await denied(guest.updateTab(tab.id, { name: 'Moja' }));
   await denied(guest.deleteTab(tab.id));
   await denied(guest.removeGuest('lis'));
-  await denied(guest.getAdminKey());
+  await denied(guest.getSecrets());
+  await denied(guest.setPass('nowe hasło'));
+  await denied(guest.updateParty({ place: 'Gdzie indziej' }));
   await denied(guest.deleteParty());
   await denied(setDoc(doc(ola.db, 'parties', partyId, 'admins', ola.uid), { key: 'zgaduje-zgaduje-zgaduje' }));
-  await denied(setDoc(doc(ola.db, 'parties', partyId, 'members', obcy.uid), { guestId: 'ola' }));
+  await denied(setDoc(doc(ola.db, 'parties', partyId, 'members', obcy.uid), { guestId: 'ola', pass: 'rudy ogon' }));
+  await denied(setDoc(doc(obcy.db, 'parties', partyId, 'members', obcy.uid), { guestId: 'ola' }));
 });
 
 test('błędne dane są odrzucane', async () => {
@@ -118,11 +125,20 @@ test('lista gości: duplikaty i limit 20 osób', async () => {
 
 test('powrót z innego telefonu', async () => {
   const [phone, laptop] = await Promise.all(['ola-2', 'lis-2'].map(person));
-  assert.equal(await joinParty(phone.db, phone.uid, partyId, 'ola'), 'ola');
-  await becomeAdmin(laptop.db, laptop.uid, partyId, await host.getAdminKey());
-  await partyActions(laptop.db, laptop.uid, partyId).updateParty({ note: 'Hasło: rudy ogon' });
-  assert.equal((await getInvitation(phone.db, partyId)).note, 'Hasło: rudy ogon');
+  assert.deepEqual(await joinParty(phone.db, phone.uid, partyId, 'ola', 'rudy ogon'), { guestId: 'ola', known: true });
+  await becomeAdmin(laptop.db, laptop.uid, partyId, (await host.getSecrets()).key);
+  await partyActions(laptop.db, laptop.uid, partyId).updateParty({ note: 'Weź kapcie' });
+  assert.equal((await getDoc(doc(phone.db, 'parties', partyId, 'details', 'main'))).data().note, 'Weź kapcie');
   assert.equal((await getDocs(collection(phone.db, 'parties', partyId, 'guests'))).size, 20);
+});
+
+test('zmiana hasła i usunięcie gościa', async () => {
+  await host.setPass('Nowy trop');
+  await assert.rejects(joinParty(obcy.db, obcy.uid, partyId, 'Ola', 'rudy ogon'), /właściwe hasło/);
+  await getDocs(collection(ola.db, 'parties', partyId, 'items'));
+  await host.removeGuest('ola');
+  await denied(getDocs(collection(ola.db, 'parties', partyId, 'items')));
+  await joinParty(ola.db, ola.uid, partyId, 'Ola', 'nowy trop');
 });
 
 test('usunięcie imprezy', async () => {

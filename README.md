@@ -6,7 +6,7 @@ Na razie jest tu warstwa danych: zapis, zmiany na żywo, reguły dostępu i podz
 
 ## Jak to działa
 
-- **Link gościa** `#<impreza>`: identyfikator jest losowy i nie da się go wylistować. Kto zna link, widzi zaproszenie i może dołączyć, podając imię.
+- **Link gościa** `#<impreza>`: identyfikator jest losowy i nie da się go wylistować. Kto zna link, widzi nazwę i datę. Resztę zobaczy po podaniu nicku i hasła, które ustala organizator. Hasło sprawdzają reguły bazy.
 - **Link organizatora** `#<impreza>.<klucz>`: daje prawo zmiany danych imprezy i zakładek. Służy też do odzyskania dostępu na innym urządzeniu, więc nie należy go wysyłać gościom.
 - Zawartość zakładek mogą zmieniać wszyscy, którzy dołączyli.
 - Limitu 20 osób pilnuje dopisywanie gości do listy. Dołączenie przez link go nie blokuje.

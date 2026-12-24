@@ -6,13 +6,13 @@ import {
 export const MAX_GUESTS = 20;
 
 export const DEFAULT_TABS = [
-  { name: 'Zakupy', color: '#2F5D50', kind: 'shop' },
-  { name: 'Potrawy', color: '#A84C1C', kind: 'food' },
-  { name: 'Goście', color: '#2C4A6E', kind: 'guests' },
-  { name: 'PartyCourt', color: '#6B3350', kind: 'poll' },
-  { name: 'Playlista', color: '#85600E', kind: 'music' },
-  { name: 'Atrakcje', color: '#A84C1C', kind: 'fun' },
-  { name: 'Kalendarz', color: '#3A3D42', kind: 'cal' }
+  { name: 'Zakupy', color: '#86BFA8', kind: 'shop' },
+  { name: 'Potrawy', color: '#E39059', kind: 'food' },
+  { name: 'Goście', color: '#93B4E0', kind: 'guests' },
+  { name: 'PartyCourt', color: '#D397B6', kind: 'poll' },
+  { name: 'Playlista', color: '#E3BC68', kind: 'music' },
+  { name: 'Atrakcje', color: '#E39059', kind: 'fun' },
+  { name: 'Kalendarz', color: '#BFC3CC', kind: 'cal' }
 ];
 
 const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 znaki, bez mylących l, o, 0, 1
@@ -30,7 +30,15 @@ export function guestIdFor(name) {
 
 function cleanName(name) {
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 40);
-  if (!guestIdFor(clean)) throw new Error('Wpisz imię.');
+  if (!guestIdFor(clean)) throw new Error('Wpisz swój nick.');
+  return clean;
+}
+
+// Hasło łatwo wpisać na telefonie: wielkość liter i spacje na końcach nie grają roli.
+export function cleanPass(pass) {
+  const clean = pass.trim().toLowerCase();
+  if (clean.length < 4) throw new Error('Hasło musi mieć co najmniej 4 znaki.');
+  if (clean.length > 60) throw new Error('Hasło może mieć najwyżej 60 znaków.');
   return clean;
 }
 
@@ -44,20 +52,22 @@ export function makeLink(baseUrl, partyId, adminKey) {
   return baseUrl.split('#')[0] + '#' + partyId + (adminKey ? '.' + adminKey : '');
 }
 
-export async function createParty(db, uid, { name, startsAt = null, place = '', note = '', hostName }) {
+export async function createParty(db, uid, { name, startsAt = null, place = '', city = '', lat = null, lon = null, note = '', hostName, pass }) {
   const partyId = randomId();
   const adminKey = randomId();
   const host = cleanName(hostName);
+  const password = cleanPass(pass);
   const hostId = guestIdFor(host);
   const party = doc(db, 'parties', partyId);
   const batch = writeBatch(db);
   batch.set(party, {
-    name: name.trim(), place, note, createdBy: uid,
+    name: name.trim(), createdBy: uid,
     startsAt: startsAt ? Timestamp.fromDate(startsAt) : null, createdAt: serverTimestamp()
   });
-  batch.set(doc(party, 'private', 'key'), { key: adminKey });
+  batch.set(doc(party, 'details', 'main'), { place, city, lat, lon, note });
+  batch.set(doc(party, 'private', 'access'), { key: adminKey, pass: password });
   batch.set(doc(party, 'admins', uid), { key: adminKey });
-  batch.set(doc(party, 'members', uid), { guestId: hostId });
+  batch.set(doc(party, 'members', uid), { guestId: hostId, pass: password });
   batch.set(doc(party, 'guests', hostId), { name: host, createdAt: serverTimestamp() });
   await batch.commit();
 
@@ -88,37 +98,47 @@ export async function getAccess(db, uid, partyId) {
   return { isAdmin: admin.exists(), guestId: member.exists() ? member.data().guestId : null };
 }
 
-export async function joinParty(db, uid, partyId, name) {
+// known = osoba była już na liście gości.
+export async function joinParty(db, uid, partyId, name, pass) {
+  const password = cleanPass(pass);
   const clean = cleanName(name);
   const guestId = guestIdFor(clean);
   const party = doc(db, 'parties', partyId);
   const join = (withGuest) => {
     const batch = writeBatch(db);
     if (withGuest) batch.set(doc(party, 'guests', guestId), { name: clean, createdAt: serverTimestamp() });
-    batch.set(doc(party, 'members', uid), { guestId });
+    batch.set(doc(party, 'members', uid), { guestId, pass: password });
     return batch.commit();
   };
   // Najpierw jako osoba już dopisana do listy. Reguły odmówią, jeśli jej tam nie ma.
   try {
     await join(false);
+    return { guestId, known: true };
   } catch (error) {
     if (error.code !== 'permission-denied') throw error;
-    await join(true);
   }
-  return guestId;
+  try {
+    await join(true);
+    return { guestId, known: false };
+  } catch (error) {
+    if (error.code === 'permission-denied') throw new Error('To nie jest właściwe hasło.');
+    throw error;
+  }
 }
 
 // Nasłuch na żywo. Wywołuje onChange przy każdej zmianie u kogokolwiek.
 // saving = są zmiany, które nie dotarły jeszcze na serwer.
 export function watchParty(db, partyId, onChange, onError) {
   const party = doc(db, 'parties', partyId);
-  const state = { party: null, tabs: null, guests: null, items: null };
+  const state = { party: null, details: null, tabs: null, guests: null, items: null };
   const meta = {};
   const emit = () => {
     if (Object.values(state).some((value) => value === null)) return;
     const all = Object.values(meta);
+    const { party: base, details, ...lists } = state;
     onChange({
-      ...state,
+      ...lists,
+      party: base && { ...details, ...base },
       saving: all.some((m) => m.hasPendingWrites),
       offline: all.some((m) => m.fromCache)
     });
@@ -133,6 +153,10 @@ export function watchParty(db, partyId, onChange, onError) {
   const stops = [onSnapshot(party, options, (snapshot) => {
     state.party = snapshot.exists() ? { id: partyId, ...snapshot.data() } : false; // false: impreza usunięta
     meta.party = snapshot.metadata;
+    emit();
+  }, onError), onSnapshot(doc(party, 'details', 'main'), options, (snapshot) => {
+    state.details = snapshot.data() ?? {};
+    meta.details = snapshot.metadata;
     emit();
   }, onError)];
   for (const name of Object.keys(sorters)) {
@@ -160,14 +184,19 @@ export function partyActions(db, uid, partyId) {
   const refsOf = async (source) => (await getDocs(source)).docs.map((d) => d.ref);
 
   return {
-    updateParty(changes) {
-      const next = { ...changes };
-      if (next.startsAt) next.startsAt = Timestamp.fromDate(next.startsAt);
-      return updateDoc(party, next);
+    updateParty({ name, startsAt, ...details }) {
+      const batch = writeBatch(db);
+      const base = {};
+      if (name !== undefined) base.name = name;
+      if (startsAt !== undefined) base.startsAt = startsAt && Timestamp.fromDate(startsAt);
+      if (Object.keys(base).length) batch.update(party, base);
+      if (Object.keys(details).length) batch.update(doc(party, 'details', 'main'), details);
+      return batch.commit();
     },
-    async getAdminKey() {
-      return (await getDoc(doc(party, 'private', 'key'))).data().key;
-    },
+    // { key, pass }, tylko dla organizatora.
+    getSecrets: async () => (await getDoc(doc(party, 'private', 'access'))).data(),
+    // Osoby, które już weszły, zostają. Nowe hasło obowiązuje kolejne.
+    setPass: (pass) => updateDoc(doc(party, 'private', 'access'), { pass: cleanPass(pass) }),
 
     addTab: (tab) => writeBatch(db).set(doc(collection(party, 'tabs')), tab).commit(),
     updateTab: (id, changes) => updateDoc(doc(party, 'tabs', id), changes),
@@ -184,7 +213,10 @@ export function partyActions(db, uid, partyId) {
       if (guests.size >= MAX_GUESTS) throw new Error('Lista gości jest pełna (20 osób).');
       await writeBatch(db).set(ref, { name: clean, createdAt: serverTimestamp() }).commit();
     },
-    removeGuest: (id) => removeAll([doc(party, 'guests', id)]),
+    async removeGuest(id) {
+      const members = await refsOf(query(collection(party, 'members'), where('guestId', '==', id)));
+      await removeAll([...members, doc(party, 'guests', id)]);
+    },
 
     addItem: (tab, fields) => writeBatch(db).set(doc(collection(party, 'items')), { ...fields, tab, createdAt: serverTimestamp() }).commit(),
     updateItem: (id, changes) => updateDoc(item(id), changes),
@@ -208,7 +240,7 @@ export function partyActions(db, uid, partyId) {
       for (const name of ['items', 'tabs', 'guests']) await removeAll(await refsOf(collection(party, name)));
       await removeAll(await refsOf(collection(party, 'members')));
       // Na końcu, w jednej operacji: po niej nikt nie ma już praw do niczego.
-      await removeAll([doc(party, 'private', 'key'), doc(party, 'admins', uid), party]);
+      await removeAll([doc(party, 'details', 'main'), doc(party, 'private', 'access'), doc(party, 'admins', uid), party]);
     }
   };
 }

@@ -1,8 +1,9 @@
 rules_version = '2';
 
-// Dostęp opiera się na linku: identyfikator imprezy jest losowy i nie da się
-// go wylistować. Kto zna link, może dołączyć. Kto zna też klucz organizatora,
-// może zmieniać dane imprezy i zakładki.
+// Link zawiera losowy identyfikator imprezy, którego nie da się wylistować.
+// Sam link pokazuje tylko nazwę i datę. Resztę widzi osoba, która podała hasło
+// ustalone przez organizatora. Kto zna klucz organizatora, może też zmieniać
+// dane imprezy i zakładki.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,11 +16,9 @@ service cloud.firestore {
       function text(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
 
       function validParty(d) {
-        return d.keys().hasOnly(['name', 'startsAt', 'place', 'note', 'createdBy', 'createdAt'])
+        return d.keys().hasOnly(['name', 'startsAt', 'createdBy', 'createdAt'])
           && text(d.name, 80)
-          && (d.startsAt == null || d.startsAt is timestamp)
-          && d.place is string && d.place.size() <= 200
-          && d.note is string && d.note.size() <= 1000;
+          && (d.startsAt == null || d.startsAt is timestamp);
       }
 
       allow get: if signedIn();
@@ -34,15 +33,36 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isAdmin();
 
-      // Klucz organizatora: widzi go tylko organizator.
-      match /private/key {
+      // Miejsce i notatka: dopiero po podaniu hasła.
+      match /details/main {
+        allow read: if canEdit();
+        allow create, update: if signedIn()
+          && (isAdmin() || (!exists(base()) && getAfter(base()).data.createdBy == request.auth.uid))
+          && request.resource.data.keys().hasOnly(['place', 'city', 'lat', 'lon', 'note'])
+          && request.resource.data.place is string && request.resource.data.place.size() <= 200
+          && request.resource.data.city is string && request.resource.data.city.size() <= 80
+          && request.resource.data.note is string && request.resource.data.note.size() <= 1000
+          && (request.resource.data.lat == null || request.resource.data.lat is number)
+          && (request.resource.data.lon == null || request.resource.data.lon is number);
+        allow delete: if isAdmin();
+      }
+
+      function validAccess(d) {
+        return d.keys().hasOnly(['key', 'pass'])
+          && d.key is string && d.key.size() >= 20
+          && d.pass is string && d.pass.size() >= 4 && d.pass.size() <= 60;
+      }
+
+      // Klucz organizatora i hasło gości: odczyta je tylko organizator.
+      match /private/access {
         allow get: if isAdmin();
         allow create: if signedIn()
           && !exists(base())
           && getAfter(base()).data.createdBy == request.auth.uid
-          && request.resource.data.keys().hasOnly(['key'])
-          && request.resource.data.key is string
-          && request.resource.data.key.size() >= 20;
+          && validAccess(request.resource.data);
+        allow update: if isAdmin()
+          && validAccess(request.resource.data)
+          && request.resource.data.key == resource.data.key;
         allow delete: if isAdmin();
       }
 
@@ -50,16 +70,17 @@ service cloud.firestore {
         allow get: if signedIn() && request.auth.uid == uid;
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['key'])
-          && request.resource.data.key == getAfter(/databases/$(database)/documents/parties/$(partyId)/private/key).data.key;
+          && request.resource.data.key == getAfter(/databases/$(database)/documents/parties/$(partyId)/private/access).data.key;
         allow delete: if signedIn() && request.auth.uid == uid;
       }
 
-      // Powiązanie przeglądarki z osobą na liście gości.
+      // Powiązanie przeglądarki z osobą na liście gości. Wymaga hasła imprezy.
       match /members/{uid} {
         allow get: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid
           && existsAfter(base())
-          && request.resource.data.keys().hasOnly(['guestId'])
+          && request.resource.data.keys().hasOnly(['guestId', 'pass'])
+          && request.resource.data.pass == getAfter(/databases/$(database)/documents/parties/$(partyId)/private/access).data.pass
           && existsAfter(/databases/$(database)/documents/parties/$(partyId)/guests/$(request.resource.data.guestId));
         allow list, delete: if isAdmin();
       }
