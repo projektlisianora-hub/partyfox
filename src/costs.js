@@ -67,17 +67,15 @@ export function ofKind(kind, tabs, items) {
   return items.filter((item) => ids.includes(item.tab));
 }
 
-export const isBought = (item) => !!(item.done || item.paidBy);
-
-// Wspólny budżet: wpłaty i wpływy minus zakupy i inne koszty. Transport się nie liczy.
-// refunds = ile budżet oddaje osobom, które zapłaciły z własnej kieszeni.
+// Wspólny budżet: wpłaty minus cała lista zakupów i inne koszty. Transport się nie liczy.
+// each = ile zostaje na osobę do oddania, a przy minusie ile trzeba dopłacić.
 export function budgetOf(tabs, items, guests) {
   const sum = (list) => list.reduce((total, item) => total + (item.price || 0), 0);
-  const shopping = ofKind('shop', tabs, items), entries = ofKind('budget', tabs, items);
-  const bought = shopping.filter(isBought), costs = entries.filter((i) => i.flow === 'cost');
-  const shops = sum(bought), other = sum(costs), paidIn = sum(entries) - other;
-  const refunds = guests
-    .map(({ id, name }) => ({ id, name, amount: sum([...bought, ...costs].filter((i) => i.paidBy === id)) }))
-    .filter((refund) => refund.amount > 0);
-  return { paidIn, shops, other, spent: shops + other, left: paidIn - shops - other, planned: sum(shopping) - shops, refunds };
+  const entries = ofKind('budget', tabs, items);
+  const shops = sum(ofKind('shop', tabs, items));
+  const other = sum(entries.filter((i) => i.flow === 'cost'));
+  const paidIn = sum(entries) - other;
+  const left = paidIn - shops - other;
+  const each = guests.length ? (left < 0 ? Math.ceil(-left / guests.length) : Math.floor(left / guests.length)) : 0;
+  return { paidIn, shops, other, spent: shops + other, left, each };
 }

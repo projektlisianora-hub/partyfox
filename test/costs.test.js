@@ -45,15 +45,13 @@ test('koszt paliwa', () => {
   assert.equal(fuelCost({ usage: 'dużo', km: '240', price: '6' }), null);
 });
 
-test('budżet: zakupy i inne koszty, bez transportu', () => {
+test('budżet: zakupy i inne koszty, bez transportu, reszta po równo', () => {
   const tabs = [{ id: 's', kind: 'shop' }, { id: 'b', kind: 'budget' }, { id: 't', kind: 'travel' }];
   const items = [
-    { tab: 'b', flow: 'pay', price: 10000 }, { tab: 'b', flow: 'pay', price: 5000 }, { tab: 'b', flow: 'income', price: 2000 },
-    { tab: 'b', flow: 'cost', price: 3000, paidBy: 'ola' }, { tab: 'b', flow: 'cost', price: 500, paidBy: null },
-    { tab: 's', price: 4000, paidBy: 'ola', done: true }, { tab: 's', price: 1000, paidBy: null, done: false },
-    { tab: 't', mode: 'own', price: 90000, riders: {} }
+    { tab: 'b', flow: 'pay', price: 10000 }, { tab: 'b', flow: 'income', price: 2000 }, { tab: 'b', flow: 'cost', price: 3000 },
+    { tab: 's', price: 4000, done: true }, { tab: 's', price: 1000, done: false }, { tab: 't', mode: 'own', price: 90000, riders: {} }
   ];
-  assert.deepEqual(budgetOf(tabs, items, guests), {
-    paidIn: 17000, shops: 4000, other: 3500, spent: 7500, left: 9500, planned: 1000, refunds: [{ id: 'ola', name: 'ola', amount: 7000 }]
-  });
+  assert.deepEqual(budgetOf(tabs, items, guests), { paidIn: 12000, shops: 5000, other: 3000, spent: 8000, left: 4000, each: 1333 });
+  assert.equal(budgetOf(tabs, items.slice(2), guests).each, 2667); // brakuje 80 zł, dopłata w górę
+  assert.equal(budgetOf(tabs, items, []).each, 0);
 });

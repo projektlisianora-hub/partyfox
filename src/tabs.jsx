@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
-import { budgetOf, formatPrice, fuelCost, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
+import { formatPrice, fuelCost, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
 import { dayKey, Form, run, say, Sheet } from './lib.jsx';
 import { MAX_GUESTS } from './party.js';
 import { Files } from './files.jsx';
-import { Budget, Refunds, Stats } from './budget.jsx';
+import { Budget, Stats } from './budget.jsx';
 
 export const KINDS = { shop: 'Lista zakupów', food: 'Potrawy i przekąski', tasks: 'Zadania do wykonania', travel: 'Transport', guests: 'Lista gości', poll: 'Ankiety', music: 'Playlista', fun: 'Atrakcje', cal: 'Kalendarz', budget: 'Budżet', stats: 'Statystyki', files: 'Zdjęcia i pliki' };
 
@@ -47,35 +47,35 @@ export function Edit({ item, title = 'Edytuj', act, read, onClose, children }) {
 export const useEdit = (items) => { const [id, setId] = useState(null); return [items.find((i) => i.id === id), setId]; };
 export const Row = ({ item, sub, done, onEdit }) => <button class="text" onClick={() => onEdit(item.id)}><span class={done ? 'done' : ''}>{item.text}</span>{sub && <small>{sub}</small>}</button>;
 
-function Shop({ tab, items, all, tabs, guests, me, act, nameOf }) {
+function Shop({ tab, items, tabs, guests, me, act, nameOf }) {
   const [editing, edit] = useEdit(items);
   const { total, unpaid, people } = splitCosts(items, guests);
   const transfers = settle(people);
-  // Gdy jest zakładka z budżetem, zakupy opłaca wspólna pula, a nie goście między sobą.
-  const refunds = tabs.some((t) => t.kind === 'budget') ? budgetOf(tabs, all, guests).refunds : null;
+  // Gdy jest zakładka z budżetem, zakupy opłaca wspólna pula, więc nie ma płacących ani rozliczeń.
+  const pooled = tabs.some((t) => t.kind === 'budget');
   return (
     <>
       <section class="panel stack">
         <div class="two"><div><p class="soft">Razem</p><p class="big">{formatPrice(total)}</p></div><div><p class="soft">Na osobę</p><p class="big">{formatPrice(guests.length ? Math.ceil(total / guests.length) : 0)}</p></div></div>
-        {refunds && <><p class="soft">Zakupy opłaca wspólny budżet.</p>{refunds.length > 0 && <Refunds refunds={refunds} />}</>}
-        {!refunds && unpaid > 0 && <p class="soft">Za {formatPrice(unpaid)} nikt jeszcze nie zapłacił. Rozliczenie pojawi się, gdy wszystko będzie opłacone.</p>}
-        {!refunds && unpaid === 0 && transfers.length > 0 && <div><h3>Kto komu oddaje</h3><ul class="sums">{transfers.map((t) => <li key={t.from.id + t.to.id}><span>{t.from.name} → {t.to.name}</span><b>{formatPrice(t.amount)}</b></li>)}</ul></div>}
+        {pooled && <p class="soft">Zakupy opłaca wspólny budżet.</p>}
+        {!pooled && unpaid > 0 && <p class="soft">Za {formatPrice(unpaid)} nikt jeszcze nie zapłacił. Rozliczenie pojawi się, gdy wszystko będzie opłacone.</p>}
+        {!pooled && unpaid === 0 && transfers.length > 0 && <div><h3>Kto komu oddaje</h3><ul class="sums">{transfers.map((t) => <li key={t.from.id + t.to.id}><span>{t.from.name} → {t.to.name}</span><b>{formatPrice(t.amount)}</b></li>)}</ul></div>}
       </section>
       {items.length === 0 && <Empty>Lista jest pusta. Dopisz pierwszą rzecz.</Empty>}
       <ul class="list">{items.map((item) => (
         <li key={item.id}>
-          <button class="check" aria-pressed={!!item.done} aria-label={'Kupione: ' + item.text} onClick={() => run(act.updateItem(item.id, { done: !item.done, ...(!item.done && !item.paidBy ? { paidBy: me } : {}) }))}><i>{item.done ? '✓' : ''}</i></button>
-          <Row item={item} done={item.done} onEdit={edit} sub={item.paidBy ? 'płaci ' + nameOf(item.paidBy) : 'do kupienia'} />
+          <button class="check" aria-pressed={!!item.done} aria-label={'Kupione: ' + item.text} onClick={() => run(act.updateItem(item.id, { done: !item.done, ...(!pooled && !item.done && !item.paidBy ? { paidBy: me } : {}) }))}><i>{item.done ? '✓' : ''}</i></button>
+          <Row item={item} done={item.done} onEdit={edit} sub={!pooled && item.paidBy ? 'płaci ' + nameOf(item.paidBy) : item.done ? 'kupione' : 'do kupienia'} />
           <span class="side">{item.price ? formatPrice(item.price) : ''}</span>
         </li>))}
       </ul>
       <Add onAdd={({ text, price }) => act.addItem(tab.id, { text: need(text), price: money(price), paidBy: null, done: false })}>
         <input name="text" aria-label="Co kupić" placeholder="Co kupić?" maxLength="300" /><input class="short" name="price" aria-label="Cena w złotych" placeholder="zł" inputMode="decimal" />
       </Add>
-      {editing && <Edit item={editing} act={act} onClose={() => edit(null)} read={(f) => ({ text: need(f.text), price: money(f.price), paidBy: f.paidBy || null })}>
+      {editing && <Edit item={editing} act={act} onClose={() => edit(null)} read={(f) => ({ text: need(f.text), price: money(f.price), ...(pooled ? {} : { paidBy: f.paidBy || null }) })}>
         <label>Co kupić<input name="text" maxLength="300" defaultValue={editing.text} /></label>
         <label>Cena w złotych<input name="price" inputMode="decimal" defaultValue={plain(editing.price)} /></label>
-        <label>Kto płaci<select name="paidBy"><option value="">Jeszcze nikt</option>{guests.map((g) => <option key={g.id} value={g.id} selected={g.id === editing.paidBy}>{g.name}</option>)}</select></label>
+        {!pooled && <label>Kto płaci<select name="paidBy"><option value="">Jeszcze nikt</option>{guests.map((g) => <option key={g.id} value={g.id} selected={g.id === editing.paidBy}>{g.name}</option>)}</select></label>}
       </Edit>}
     </>
   );
