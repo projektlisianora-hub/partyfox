@@ -14,7 +14,7 @@ const link = (text) => { const url = text.trim(); if (url && !/^https:\/\/\S+$/.
 const Empty = ({ children }) => <p class="soft">{children}</p>;
 
 // Dopisywanie w jednym wierszu. Pole czyści się od razu, żeby wpisywać dalej.
-export function Add({ onAdd, children }) {
+export function Add({ onAdd, children, class: cls = '' }) {
   const submit = (event) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -25,7 +25,7 @@ export function Add({ onAdd, children }) {
       form.elements[0].focus();
     } catch (error) { say(error.message); }
   };
-  return <form class="add" onSubmit={submit}>{children}<button class="go">Dodaj</button></form>;
+  return <form class={'add ' + cls} onSubmit={submit}>{children}<button class="go">Dodaj</button></form>;
 }
 
 // Edycja wpisu. Usunięcie można cofnąć.
@@ -305,17 +305,36 @@ function Music({ tab, items, me, act, nameOf }) {
   );
 }
 
-function Fun({ tab, items, act }) {
+function Fun({ tab, items, act, party }) {
   const [editing, edit] = useEdit(items);
-  // Zabawa trwa po północy, więc godziny do 6:00 są na końcu.
-  const rank = (time) => !time ? '99' : time < '06:00' ? '3' + time : '1' + time;
+  const [day, setDay] = useState(null), [time, setTime] = useState('');
+  const event = party.startsAt?.toDate();
+  // Podpowiedź daty: dzień imprezy, a dla godzin do 6:00 następny, bo zabawa trwa po północy.
+  // Tak samo liczą się starsze wpisy, które mają tylko godzinę.
+  const guess = (hour) => {
+    if (!event) return '';
+    const afterMidnight = hour && hour < '06:00' && event.getHours() >= 6;
+    return dayKey(new Date(event.getFullYear(), event.getMonth(), event.getDate() + (afterMidnight ? 1 : 0)));
+  };
+  const dayOf = (item) => item.day ?? (item.time ? guess(item.time) : '');
+  const rank = (item) => (dayOf(item) || '9999') + ' ' + (item.time || '99');
+  const add = ({ text, day: date, time: hour }) => {
+    const saved = act.addItem(tab.id, { text: need(text), time: hour, ...(date && { day: date }) });
+    setDay(null); setTime('');
+    return saved;
+  };
   return (
     <>
       {items.length === 0 && <Empty>Co się będzie działo? Dodaj pierwszą atrakcję.</Empty>}
-      <ul class="list">{[...items].sort((a, b) => rank(a.time).localeCompare(rank(b.time))).map((item) => <li key={item.id}><span class="time">{item.time || '–'}</span><Row item={item} onEdit={edit} /></li>)}</ul>
-      <Add onAdd={({ text, time }) => act.addItem(tab.id, { text: need(text), time })}><input name="text" aria-label="Atrakcja" placeholder="Atrakcja" maxLength="300" /><input name="time" type="time" aria-label="Godzina, opcjonalnie" /></Add>
-      {editing && <Edit item={editing} act={act} onClose={() => edit(null)} read={(f) => ({ text: need(f.text), time: f.time })}>
-        <label>Atrakcja<input name="text" maxLength="300" defaultValue={editing.text} /></label><label>Godzina<input name="time" type="time" defaultValue={editing.time} /></label></Edit>}
+      <ul class="list">{[...items].sort((a, b) => rank(a).localeCompare(rank(b))).map((item) => <li key={item.id}><span class="time">{dayOf(item) && <small>{dayOf(item).split('-').reverse().join('.')}</small>}{item.time || '–'}</span><Row item={item} onEdit={edit} /></li>)}</ul>
+      <Add class="dated" onAdd={add}>
+        <input name="text" aria-label="Atrakcja" placeholder="Atrakcja" maxLength="300" />
+        <input name="day" type="date" aria-label="Data" value={day ?? guess(time)} onInput={(e) => setDay(e.currentTarget.value)} />
+        <input name="time" type="time" aria-label="Godzina, opcjonalnie" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+      </Add>
+      {editing && <Edit item={editing} act={act} onClose={() => edit(null)} read={(f) => { const date = f.day || editing.day; return { text: need(f.text), time: f.time, ...(date && { day: date }) }; }}>
+        <label>Atrakcja<input name="text" maxLength="300" defaultValue={editing.text} /></label>
+        <div class="two"><label>Data<input name="day" type="date" defaultValue={dayOf(editing)} /></label><label>Godzina<input name="time" type="time" defaultValue={editing.time} /></label></div></Edit>}
     </>
   );
 }

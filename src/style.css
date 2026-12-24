@@ -126,3 +126,9 @@ dialog .head h2 { overflow-wrap: anywhere; }
 .fuel legend { padding: 0 8px; font: 400 20px/1.2 var(--display); color: var(--gold); }
 .fuel .two { align-items: end; }
 .fuel b { color: var(--ink); }
+.add.dated { flex-wrap: wrap; }
+.add.dated input[name=text] { flex: 1 0 100%; }
+.add.dated input[type=date] { flex: 1; min-width: 0; padding-inline: 10px; }
+.add.dated input[type=time] { width: 104px; }
+.list .time { width: 86px; }
+.list .time small { display: block; font: 400 15px/1.5 'Figtree Variable', sans-serif; color: var(--soft); }
