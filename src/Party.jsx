@@ -70,7 +70,9 @@ function TabSheet({ tab, tabs, act, hasFiles, onClose, onOpen, onOrder }) {
   const save = async ({ name }) => {
     const fields = { name: name.trim() || KINDS[kind], color, kind };
     if (tab) run(act.updateTab(tab.id, fields));
-    else run(act.addTab({ ...fields, order: Math.max(-1, ...tabs.map((t) => t.order)) + 1 }));
+    else run(act.addTab({ ...fields, order: Math.max(-1, ...tabs.map((t) => t.order)) + 1 }).catch((error) => {
+      throw error.code === 'permission-denied' ? new Error('Ta zakładka wymaga nowej wersji reguł w Firebase.') : error;
+    }));
     onClose();
   };
   return (
@@ -169,7 +171,8 @@ export function Party({ uid, partyId, me, isAdmin, onLost }) {
         {!online && <p class="sync" role="status">Brak internetu. Twoje zmiany wyślą się, gdy wróci.</p>}
         {!tab && <Start state={state} me={me} isAdmin={isAdmin} onEdit={() => setSheet('party')} onTab={open} />}
         {tab && <div class="head"><h2>{tab.name}</h2>{isAdmin && <button onClick={() => setSheet('tab')}>Edytuj zakładkę</button>}</div>}
-        {tab && <Content key={tab.id} tab={tab} items={items.filter((i) => i.tab === tab.id)} guests={guests} me={me} isAdmin={isAdmin} act={act} nameOf={nameOf} party={party} />}
+        {tab && !Content && <p class="soft">Odśwież stronę, żeby zobaczyć tę zakładkę.</p>}
+        {Content && <Content key={tab.id} tab={tab} items={items.filter((i) => i.tab === tab.id)} guests={guests} me={me} isAdmin={isAdmin} act={act} nameOf={nameOf} party={party} />}
       </main>
       {sheet === 'share' && <ShareSheet partyId={partyId} onClose={() => setSheet(null)} />}
       {sheet === 'party' && <PartySheet party={party} partyId={partyId} act={act} onClose={() => setSheet(null)} />}

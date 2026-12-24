@@ -4,7 +4,7 @@ import { dayKey, Form, run, say, Sheet } from './lib.jsx';
 import { MAX_GUESTS } from './party.js';
 import { Files } from './files.jsx';
 
-export const KINDS = { shop: 'Lista zakupów', food: 'Potrawy i przekąski', travel: 'Transport', guests: 'Lista gości', poll: 'Ankiety', music: 'Playlista', fun: 'Atrakcje', cal: 'Kalendarz', files: 'Zdjęcia i pliki' };
+export const KINDS = { shop: 'Lista zakupów', food: 'Potrawy i przekąski', tasks: 'Zadania do wykonania', travel: 'Transport', guests: 'Lista gości', poll: 'Ankiety', music: 'Playlista', fun: 'Atrakcje', cal: 'Kalendarz', files: 'Zdjęcia i pliki' };
 
 const need = (text) => { const clean = text.trim(); if (!clean) throw new Error('Wpisz nazwę.'); return clean; };
 const money = (text) => { if (!text.trim()) return 0; const price = parsePrice(text); if (price === null) throw new Error('Wpisz kwotę, na przykład 25 albo 12,50.'); return price; };
@@ -73,6 +73,30 @@ function Shop({ tab, items, guests, me, act, nameOf }) {
         <label>Cena w złotych<input name="price" inputMode="decimal" defaultValue={plain(editing.price)} /></label>
         <label>Kto płaci<select name="paidBy"><option value="">Jeszcze nikt</option>{guests.map((g) => <option key={g.id} value={g.id} selected={g.id === editing.paidBy}>{g.name}</option>)}</select></label>
       </Edit>}
+    </>
+  );
+}
+
+function Tasks({ tab, items, me, act, nameOf }) {
+  const [editing, edit] = useEdit(items);
+  const take = async (item) => { if (!await act.claim(item.id, me)) say('Ktoś był szybszy.'); };
+  const left = items.filter((item) => !item.done);
+  const free = left.filter((item) => !item.by).length;
+  return (
+    <>
+      {items.length === 0
+        ? <Empty>Nie ma jeszcze zadań. Dopisz pierwsze.</Empty>
+        : <p class="soft">{left.length ? `Do zrobienia: ${left.length}, bez chętnych: ${free}` : 'Wszystko zrobione.'}</p>}
+      <ul class="list">{[...left, ...items.filter((item) => item.done)].map((item) => (
+        <li key={item.id}>
+          <button class="check" aria-pressed={!!item.done} aria-label={'Zrobione: ' + item.text} onClick={() => run(act.updateItem(item.id, { done: !item.done, ...(!item.done && !item.by ? { by: me } : {}) }))}><i>{item.done ? '✓' : ''}</i></button>
+          <Row item={item} done={item.done} onEdit={edit} sub={!item.by ? 'jeszcze wolne' : item.by === me ? (item.done ? 'zrobione przez Ciebie' : 'Ty to robisz') : (item.done ? 'zrobione, ' : 'robi ') + nameOf(item.by)} />
+          {!item.done && !item.by && <button class="side take" onClick={() => run(take(item))}>Ja to zrobię</button>}
+          {!item.done && item.by === me && <button class="side" onClick={() => run(act.release(item.id))}>Oddaj</button>}
+        </li>))}
+      </ul>
+      <Add onAdd={({ text }) => act.addItem(tab.id, { text: need(text), by: null, done: false })}><input name="text" aria-label="Nowe zadanie" placeholder="Co trzeba zrobić?" maxLength="300" /></Add>
+      {editing && <Edit item={editing} act={act} onClose={() => edit(null)} read={(f) => ({ text: need(f.text) })}><label>Zadanie<input name="text" maxLength="300" defaultValue={editing.text} /></label></Edit>}
     </>
   );
 }
@@ -319,4 +343,4 @@ function Calendar({ tab, items, act, party }) {
   );
 }
 
-export const CONTENT = { shop: Shop, food: Food, travel: Travel, guests: Guests, poll: Polls, music: Music, fun: Fun, cal: Calendar, files: Files };
+export const CONTENT = { shop: Shop, food: Food, tasks: Tasks, travel: Travel, guests: Guests, poll: Polls, music: Music, fun: Fun, cal: Calendar, files: Files };

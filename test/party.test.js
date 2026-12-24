@@ -86,6 +86,17 @@ test('dołączenie i zmiany na żywo w obie strony', async () => {
   assert.equal(await guest.vote(poll.id, 'ola', 0), false);
   assert.equal((await getDoc(doc(lis.db, 'parties', partyId, 'items', poll.id))).data().votes.ola, 1);
 
+  await denied(guest.addTab({ name: 'Zadania', color: '#86BFA8', kind: 'tasks', order: 8 }));
+  await denied(host.addTab({ name: 'Zadania', color: '#86BFA8', kind: 'Zły rodzaj', order: 8 }));
+  await host.addTab({ name: 'Zadania', color: '#86BFA8', kind: 'tasks', order: 8 });
+  const tasks = (await atOla.until((s) => s.tabs.length === 9)).tabs.find((t) => t.kind === 'tasks').id;
+  await guest.addItem(tasks, { text: 'Odebrać tort', by: null, done: false });
+  const cake = (await atLis.until((s) => s.items.length === 3)).items.find((i) => i.tab === tasks).id;
+  assert.equal(await host.claim(cake, 'lis'), true);
+  assert.equal(await guest.claim(cake, 'ola'), false);
+  await host.deleteTab(tasks);
+  await atOla.until((s) => s.tabs.length === 8 && s.items.length === 2);
+
   await host.updateParty({ name: 'Bal w norze' });
   await atOla.until((s) => s.party.name === 'Bal w norze');
   await host.deleteTab(food);

@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// WERSJA 4: hasło, transport i załączniki
+// WERSJA 5: hasło, transport, załączniki i zadania
 
 // Link zawiera losowy identyfikator imprezy, którego nie da się wylistować.
 // Sam link pokazuje tylko nazwę i datę. Resztę widzi osoba, która podała hasło
@@ -103,7 +103,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['name', 'color', 'kind', 'order'])
           && text(request.resource.data.name, 40)
           && request.resource.data.color.matches('^#[0-9A-Fa-f]{6}$')
-          && request.resource.data.kind in ['shop', 'food', 'guests', 'music', 'cal', 'fun', 'poll', 'travel', 'files']
+          // Bez listy rodzajów, żeby nowe zakładki nie wymagały zmiany reguł. Nieznany rodzaj aplikacja pomija.
+          && request.resource.data.kind.matches('^[a-z]{1,20}$')
           && request.resource.data.order is number;
         allow delete: if isAdmin();
       }
