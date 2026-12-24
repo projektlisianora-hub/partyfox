@@ -240,10 +240,10 @@ export function partyActions(db, uid, partyId) {
     addItem: (tab, fields) => writeBatch(db).set(doc(collection(party, 'items')), { ...fields, tab, createdAt: serverTimestamp() }).commit(),
     updateItem: (id, changes) => updateDoc(item(id), changes),
     deleteItem: (id) => removeAll([item(id)]),
-    // Cofnięcie usunięcia: ten sam identyfikator, więc wracają też załączniki.
+    // Cofnięcie usunięcia: wpis wraca na swoje miejsce.
     restoreItem: ({ id, ...fields }) => writeBatch(db).set(item(id), fields).commit(),
 
-    // meta: { tab, item, name, type, thumb, by }. Opis zapisujemy na końcu, więc nikt nie zobaczy pliku w połowie wysyłania.
+    // Pliki zakładki. meta: { tab, item: '', name, type, thumb, by }. Opis zapisujemy na końcu, więc nikt nie zobaczy pliku w połowie wysyłania.
     async addFile(blob, meta, onProgress = () => {}) {
       if (!blob.size) throw new Error('Ten plik jest pusty.');
       if (blob.size > MAX_FILE) throw new Error('Plik jest za duży. Limit to 5 MB.');

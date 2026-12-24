@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { formatPrice, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
 import { dayKey, Form, run, say, Sheet } from './lib.jsx';
 import { MAX_GUESTS } from './party.js';
-import { Clip, Files, useDropFiles } from './files.jsx';
+import { Files } from './files.jsx';
 
 export const KINDS = { shop: 'Lista zakupów', food: 'Potrawy i przekąski', travel: 'Transport', guests: 'Lista gości', poll: 'Ankiety', music: 'Playlista', fun: 'Atrakcje', cal: 'Kalendarz', files: 'Zdjęcia i pliki' };
 
@@ -29,25 +29,22 @@ function Add({ onAdd, children }) {
 
 // Edycja wpisu. Usunięcie można cofnąć.
 function Edit({ item, title = 'Edytuj', act, read, onClose, children }) {
-  const dropFiles = useDropFiles();
   const save = async (fields) => { const changes = read(fields); run(act.updateItem(item.id, changes)); onClose(); };
   const remove = () => {
     run(act.deleteItem(item.id));
-    const later = setTimeout(() => dropFiles(item.id), 8000);
-    say('Usunięto', { label: 'Cofnij', run: () => { clearTimeout(later); run(act.restoreItem(item)); } });
+    say('Usunięto', { label: 'Cofnij', run: () => run(act.restoreItem(item)) });
     onClose();
   };
   return (
     <Sheet title={title} onClose={onClose}>
       <Form onSubmit={save} submit="Zapisz">{children}</Form>
-      <Files tab={item.tab} item={item.id} />
       <button class="danger" onClick={remove}>Usuń</button>
     </Sheet>
   );
 }
 
 const useEdit = (items) => { const [id, setId] = useState(null); return [items.find((i) => i.id === id), setId]; };
-const Row = ({ item, sub, done, onEdit }) => <><button class="text" onClick={() => onEdit(item.id)}><span class={done ? 'done' : ''}>{item.text}</span>{sub && <small>{sub}</small>}</button><Clip item={item} /></>;
+const Row = ({ item, sub, done, onEdit }) => <button class="text" onClick={() => onEdit(item.id)}><span class={done ? 'done' : ''}>{item.text}</span>{sub && <small>{sub}</small>}</button>;
 
 function Shop({ tab, items, guests, me, act, nameOf }) {
   const [editing, edit] = useEdit(items);
@@ -163,7 +160,7 @@ function Travel({ tab, items, guests, me, isAdmin, act, nameOf }) {
             const mayEdit = mode !== 'own' || driver || isAdmin;
             return (
               <li key={item.id}>
-                {mayEdit ? <Row item={item} sub={sub} onEdit={edit} /> : <span class="text"><span>{item.text}</span><small>{sub}</small></span>}{!mayEdit && <Clip item={item} />}
+                {mayEdit ? <Row item={item} sub={sub} onEdit={edit} /> : <span class="text"><span>{item.text}</span><small>{sub}</small></span>}
                 {!here && free !== 0 && <button class="side take" onClick={() => run(join(item))}>Jadę tym</button>}
                 {here && !driver && <button class="side" onClick={() => run(act.leaveRide(item.id, me))}>Rezygnuję</button>}
               </li>);
@@ -210,7 +207,7 @@ function Polls({ tab, items, guests, me, act }) {
         const votes = Object.entries(poll.votes).filter(([id]) => guests.some((g) => g.id === id));
         return (
           <section class="panel stack" style="gap: 10px" key={poll.id}>
-            <div class="head"><h3 style="flex: 1">{poll.text}</h3><Clip item={poll} /><button class="plain" onClick={() => edit(poll.id)}>Edytuj</button></div>
+            <div class="head"><h3>{poll.text}</h3><button class="plain" onClick={() => edit(poll.id)}>Edytuj</button></div>
             {poll.options.map((option, i) => {
               const count = votes.filter(([, v]) => v === i).length, on = poll.votes[me] === i;
               return <button class="vote" key={i} aria-pressed={on} onClick={() => run(act.vote(poll.id, me, on ? null : i))}><i style={{ width: (votes.length ? count / votes.length * 100 : 0) + '%' }} /><span>{option}</span><span>{count}</span></button>;
@@ -288,4 +285,4 @@ function Calendar({ tab, items, act, party }) {
   );
 }
 
-export const CONTENT = { shop: Shop, food: Food, travel: Travel, guests: Guests, poll: Polls, music: Music, fun: Fun, cal: Calendar, files: ({ tab }) => <Files tab={tab.id} /> };
+export const CONTENT = { shop: Shop, food: Food, travel: Travel, guests: Guests, poll: Polls, music: Music, fun: Fun, cal: Calendar, files: Files };

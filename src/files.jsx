@@ -62,15 +62,15 @@ function Viewer({ file, onClose }) {
   );
 }
 
-// Lista plików z przyciskiem dodawania. item === '' oznacza pliki samej zakładki.
-export function Files({ tab, item = '', readOnly = false }) {
+// Zawartość zakładki ze zdjęciami i plikami.
+export function Files({ tab }) {
   const { files, act, me } = useContext(FilesContext);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
   const input = useRef();
-  if (!files) return null;
-  const mine = files.filter((f) => f.item === item && f.tab === tab);
+  if (!files) return <p class="soft">Załączniki są jeszcze wyłączone. Organizator musi zaktualizować reguły bazy.</p>;
+  const mine = files.filter((f) => f.tab === tab.id);
   const shown = mine.find((f) => f.id === open);
   const send = async (event) => {
     const chosen = [...event.currentTarget.files];
@@ -81,7 +81,7 @@ export function Files({ tab, item = '', readOnly = false }) {
         const step = (part) => setProgress(Math.round((index + part) / chosen.length * 100));
         step(0);
         const { blob, ...meta } = await prepare(file);
-        await act.addFile(blob, { ...meta, tab, item, by: me }, step);
+        await act.addFile(blob, { ...meta, tab: tab.id, item: '', by: me }, step);
       }
     } catch (problem) { console.error(problem); setError(explain(problem)); }
     setProgress(null);
@@ -95,34 +95,11 @@ export function Files({ tab, item = '', readOnly = false }) {
         </button></li>))}
       </ul>}
       {error && <p class="error" role="alert">{error}</p>}
-      {!readOnly && <>
-        <input ref={input} type="file" multiple hidden aria-label="Wybierz pliki" onChange={send} />
-        <button disabled={progress !== null} onClick={() => input.current.click()}>{progress === null ? 'Dodaj zdjęcie lub plik' : `Wysyłam ${progress}%`}</button>
-        <p class="soft">Do 5 MB na plik. Duże zdjęcia zmniejszą się same.</p>
-      </>}
+      {mine.length === 0 && <p class="soft">Album jest pusty. Dodaj pierwsze zdjęcie lub plik.</p>}
+      <input ref={input} type="file" multiple hidden aria-label="Wybierz pliki" onChange={send} />
+      <button class="go" disabled={progress !== null} onClick={() => input.current.click()}>{progress === null ? 'Dodaj zdjęcie lub plik' : `Wysyłam ${progress}%`}</button>
+      <p class="soft">Do 5 MB na plik. Duże zdjęcia zmniejszą się same.</p>
       {shown && <Viewer file={shown} onClose={() => setOpen(null)} />}
     </div>
   );
-}
-
-// Spinacz przy wpisie, który ma załączniki.
-export function Clip({ item }) {
-  const { files } = useContext(FilesContext);
-  const [open, setOpen] = useState(false);
-  const count = files ? files.filter((f) => f.item === item.id).length : 0;
-  if (!count) return null;
-  return (
-    <>
-      <button class="clip" aria-label={`Załączniki (${count}): ${item.text}`} onClick={() => setOpen(true)}>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-8.3 8.3a5.2 5.2 0 0 1-7.4-7.4l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.5a1.8 1.8 0 0 1-2.5-2.5l7.9-7.9" /></svg>{count}
-      </button>
-      {open && <Sheet title="Załączniki" onClose={() => setOpen(false)}><Files tab={item.tab} item={item.id} readOnly /></Sheet>}
-    </>
-  );
-}
-
-// Po usunięciu wpisu, gdy minie czas na cofnięcie.
-export function useDropFiles() {
-  const { files, act } = useContext(FilesContext);
-  return (itemId) => { if (files) files.filter((f) => f.item === itemId).forEach((f) => run(act.deleteFile(f))); };
 }

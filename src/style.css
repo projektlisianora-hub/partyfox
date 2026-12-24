@@ -114,7 +114,6 @@ dialog::backdrop { background: rgb(6 8 12 / .74); }
 .files img, .files .sheet { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: var(--raised); display: grid; place-items: center; font-weight: 700; color: var(--accent); }
 .files .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo { display: block; max-width: 100%; max-height: 62dvh; margin-inline: auto; border-radius: 12px; }
-.clip { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; background: none; color: var(--gold); }
 dialog .head h2 { overflow-wrap: anywhere; }
 .order { display: grid; gap: 8px; }
 .order li { display: flex; align-items: center; gap: 6px; height: 56px; padding-inline: 4px; border-radius: 12px; background: var(--raised); box-shadow: inset 5px 0 var(--tab); }
