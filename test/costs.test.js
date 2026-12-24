@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatPrice, parsePrice, ridePrice, settle, splitCosts } from '../src/costs.js';
+import { formatPrice, fuelCost, parsePrice, ridePrice, settle, splitCosts } from '../src/costs.js';
 
 const guests = ['lis', 'ola', 'kuba'].map((id) => ({ id, name: id }));
 
@@ -36,4 +36,11 @@ test('koszt przejazdu', () => {
   assert.equal(ridePrice({ mode: 'own', price: 12000 }, 4), 3000);
   assert.equal(ridePrice({ mode: 'car', price: 10000 }, 3), 3334);
   assert.equal(ridePrice({ mode: 'train', price: 6000 }, 3), 6000);
+});
+
+test('koszt paliwa', () => {
+  assert.equal(fuelCost({ usage: '6,5', km: '240', price: '6,29' }), 9812); // 15,6 l × 6,29 zł
+  assert.equal(fuelCost({ usage: '7', km: '1 000', price: '6' }), 42000);
+  assert.equal(fuelCost({ usage: '', km: '240', price: '6' }), null);
+  assert.equal(fuelCost({ usage: 'dużo', km: '240', price: '6' }), null);
 });

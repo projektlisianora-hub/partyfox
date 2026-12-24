@@ -52,3 +52,12 @@ export const isShared = (mode) => mode === 'car' || mode === 'own';
 export function ridePrice({ mode, price }, riders) {
   return isShared(mode) ? Math.ceil((price || 0) / Math.max(1, riders)) : price || 0;
 }
+
+// Koszt paliwa w groszach. Przyjmuje tekst z pól, null oznacza brakującą lub błędną liczbę.
+export function fuelCost({ usage, km, price }) {
+  const [litres, distance, perLitre] = [usage, km, price].map((text) => {
+    const clean = String(text).replace(/\s/g, '').replace(',', '.');
+    return /^\d+(\.\d+)?$/.test(clean) ? Number(clean) : 0;
+  });
+  return litres && distance && perLitre ? Math.round(litres * distance * perLitre) : null; // l/100 km × km × zł = grosze
+}

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { formatPrice, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
+import { formatPrice, fuelCost, isShared, parsePrice, ridePrice, settle, splitCosts } from './costs.js';
 import { dayKey, Form, run, say, Sheet } from './lib.jsx';
 import { MAX_GUESTS } from './party.js';
 import { Files } from './files.jsx';
@@ -110,11 +110,37 @@ const ICONS = {
 };
 const Icon = ({ mode }) => <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" fill-rule="evenodd" aria-hidden="true" style="color: var(--accent); flex: none"><path d={ICONS[mode]} /></svg>;
 
+const FUEL = 'partyfox.paliwo'; // ostatnie wartości kierowcy, tylko w tej przeglądarce
+const lastFuel = () => { try { return { usage: '', km: '', price: '', ...JSON.parse(localStorage.getItem(FUEL)) }; } catch { return { usage: '', km: '', price: '' }; } };
+
+function FuelCalculator({ onCost }) {
+  const [fuel, setFuel] = useState(lastFuel);
+  const cost = fuelCost(fuel);
+  const change = (field) => (e) => {
+    const next = { ...fuel, [field]: e.currentTarget.value };
+    setFuel(next);
+    try { localStorage.setItem(FUEL, JSON.stringify(next)); } catch { /* tryb prywatny */ }
+    const total = fuelCost(next);
+    if (total !== null) onCost(total);
+  };
+  const field = (name, label, hint) => <label>{label}<input inputMode="decimal" autocomplete="off" placeholder={hint} value={fuel[name]} onInput={change(name)} /></label>;
+  return (
+    <fieldset class="fuel">
+      <legend>Kalkulator paliwa</legend>
+      {field('usage', 'Zużycie paliwa (l na 100 km)', 'np. 6,5')}
+      <div class="two">{field('km', 'Liczba km', 'np. 240')}{field('price', 'Cena za litr (zł)', 'np. 6,29')}</div>
+      <p class="soft" role="status">{cost === null ? 'Podaj trzy liczby, a koszt policzy się sam. Jeśli wracacie razem, wpisz kilometry w obie strony.' : <>Paliwo: <b>{formatPrice(cost)}</b></>}</p>
+    </fieldset>
+  );
+}
+
 function RideFields({ mode, item }) {
+  const [price, setPrice] = useState(() => plain(item ? item.price : mode === 'own' ? fuelCost(lastFuel()) : null));
   return (
     <>
       <label>Opis<input name="text" required maxLength="300" placeholder={MODES[mode].hint} defaultValue={item?.text} /></label>
-      <label>{MODES[mode].price} (zł)<input name="price" inputMode="decimal" defaultValue={plain(item?.price)} /><small>{isShared(mode) ? 'Dzieli się po równo na wszystkich, którzy jadą' + (mode === 'own' ? ', razem z kierowcą.' : '.') : 'Każda osoba płaci za swój bilet.'}</small></label>
+      {mode === 'own' && <FuelCalculator onCost={(cost) => setPrice(plain(cost))} />}
+      <label>{MODES[mode].price} (zł)<input name="price" inputMode="decimal" value={price} onInput={(e) => setPrice(e.currentTarget.value)} /><small>{mode === 'own' && 'Kalkulator wpisuje tu kwotę. Możesz ją zmienić, na przykład doliczyć autostradę. '}{isShared(mode) ? 'Dzieli się po równo na wszystkich, którzy jadą' + (mode === 'own' ? ', razem z kierowcą.' : '.') : 'Każda osoba płaci za swój bilet.'}</small></label>
       {mode === 'own' && <label>Wolne miejsca, bez kierowcy<input name="free" type="number" min="1" max="50" required defaultValue={item ? item.seats - 1 : 3} /></label>}
       {mode === 'car' && <label>Miejsca dla pasażerów<input name="free" type="number" min="1" max="50" required defaultValue={item?.seats ?? 4} /></label>}
     </>
